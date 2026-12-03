@@ -186,6 +186,10 @@ def venv_dir(launcher_id: str) -> Path:
     return app_home() / "venvs" / launcher_id
 
 
+# 파이썬 실행 명령: macOS·Linux는 python3 (Windows는 python3가 스토어 바로가기일 수 있어 python)
+PYTHON = "python" if sys.platform == "win32" else "python3"
+
+
 def venv_bin(venv: Path, name: str) -> Path:
     return venv / ("Scripts" if sys.platform == "win32" else "bin") / exe_name(name)
 

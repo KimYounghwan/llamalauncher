@@ -8,18 +8,18 @@ if [ ! -d .venv ]; then
   "$PY" -m venv .venv
 fi
 source .venv/bin/activate
-pip install -q --upgrade pip
-pip install -q -r requirements.txt pyinstaller
+python3 -m pip install -q --upgrade pip
+python3 -m pip install -q -r requirements.txt pyinstaller
 
-[ -f assets/icon.icns ] || python tools/make_icons.py
+[ -f assets/icon.icns ] || python3 tools/make_icons.py
 
 rm -rf build dist
-pyinstaller --noconfirm llamalauncher.spec
+python3 -m PyInstaller --noconfirm llamalauncher.spec
 
 echo "▶ 빌드 결과 확인 (창을 띄웠다가 닫아요)"
 QT_QPA_PLATFORM=offscreen ./dist/LlamaLauncher.app/Contents/MacOS/LlamaLauncher --smoke-test
 
-VERSION=$(python -c "from llamalauncher.app import __version__; print(__version__)")
+VERSION=$(python3 -c "from llamalauncher.app import __version__; print(__version__)")
 DMG="dist/LlamaLauncher-${VERSION}-mac.dmg"
 hdiutil create -volname "라마런처" -srcfolder dist/LlamaLauncher.app -ov -format UDZO "$DMG" >/dev/null
 echo "✅ 완료: dist/LlamaLauncher.app, $DMG"

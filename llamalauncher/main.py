@@ -1,4 +1,4 @@
-"""라마런처 진입점: `python -m llamalauncher.main`
+"""라마런처 진입점: `python3 -m llamalauncher.main`
 
 옵션
   --smoke-test   창을 띄웠다가 몇 초 뒤 스스로 종료 (빌드 확인용)

@@ -22,7 +22,7 @@ from typing import Callable, Optional
 import requests
 
 from .launchers.base import (
-    CommandStep, GithubReleaseStep, InstallPlan, OpenUrlStep, RemovePathStep, VenvPipStep, app_home, venv_bin,
+    CommandStep, GithubReleaseStep, InstallPlan, OpenUrlStep, PYTHON, RemovePathStep, VenvPipStep, app_home, venv_bin,
 )
 
 Log = Callable[[str], None]
@@ -211,7 +211,7 @@ class Installer:
 
     # ---- 파이썬 가상환경 -----------------------------------------------
     def _venv_pip(self, step: VenvPipStep) -> None:
-        py = venv_bin(step.venv, "python")
+        py = venv_bin(step.venv, PYTHON)
         if not py.exists():
             base = find_system_python()
             if not base:
@@ -236,7 +236,8 @@ def find_system_python() -> Optional[Path]:
     """가상환경을 만들 파이썬. 앱이 패키징(frozen)되어 있으면 sys.executable은 앱 자체라 쓰지 않는다."""
     if not getattr(sys, "frozen", False) and sys.version_info >= (3, 10):
         return Path(sys.executable)
-    names = ["python3.13", "python3.12", "python3.11", "python3.10", "python3", "python"]
+    # python3를 먼저 쓰고, 너무 오래된 버전이면 버전이 붙은 이름을 찾는다
+    names = ["python3", "python3.13", "python3.12", "python3.11", "python3.10"]
     if sys.platform == "win32":
         names = ["py", "python"]
     for n in names:

@@ -10,7 +10,7 @@ from typing import Callable, Optional
 import requests
 
 from .base import (
-    CommandStep, GithubReleaseStep, InstallPlan, Launcher, LauncherStatus, OpenUrlStep, RemovePathStep, ServeSpec,
+    CommandStep, GithubReleaseStep, InstallPlan, Launcher, LauncherStatus, OpenUrlStep, PYTHON, RemovePathStep, ServeSpec,
     VenvPipStep, bin_dir, brew_plan, env_path, exe_name, has_brew, has_winget, run_capture, venv_bin, venv_dir,
     which, winget_plan,
 )
@@ -116,7 +116,7 @@ class _VenvLauncher(Launcher):
         if not path or not Path(path).is_file():
             return LauncherStatus(installed=False, message=f"{self.name}이(가) 설치되어 있지 않아요.")
         version = ""
-        py = next((Path(path).parent / exe_name(n) for n in ("python", "python3")
+        py = next((Path(path).parent / exe_name(n) for n in (PYTHON, "python")
                    if (Path(path).parent / exe_name(n)).is_file()), None)
         if py:
             out = run_capture([str(py), "-c", f"import importlib.metadata as m; print(m.version('{self.package}'))"])
