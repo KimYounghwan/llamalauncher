@@ -11,6 +11,12 @@
     ["🔌 연동", "Claude Code·Codex·OpenCode 등 개발 도구 12종 설정 자동 적용·되돌리기, 연결 테스트"]
   ],
   "versions": [
+    {"version": "1.0.4", "date": "2026-12-03", "changes": [
+      "고침: Finder에서 연 앱에서 MLX-LM 설치 시 '파이썬 3.10 이상을 찾지 못했어요' 오류 (macOS 기본 파이썬 3.9만 보이던 문제)",
+      "Finder·Dock에서 연 앱도 터미널과 같은 PATH를 사용 (Homebrew·python.org 파이썬·개발 도구를 찾음)",
+      "전용 파이썬 환경은 Homebrew·python.org 위치까지 찾아 3.10~3.13 중 가장 새 파이썬으로 만듦",
+      "파이썬을 못 찾으면 찾아본 파이썬과 버전, 설치 방법을 알려줌"
+    ]},
     {"version": "1.0.3", "date": "2026-12-03", "changes": [
       "macOS·Linux에서 pip 명령을 pip3로 통일 (빌드 스크립트, 안내 문서, 실행 엔진 설치)"
     ]},

@@ -129,3 +129,48 @@ def test_version_in_status_bar_and_about(qapp, tmp_path, monkeypatch):
         assert __version__ in d.tabs.widget(1).toPlainText() and "연동" in d.tabs.widget(0).toPlainText()
     finally:
         w.downloads.shutdown()
+
+
+# ---------------------------------------------------------------- Finder에서 연 앱의 PATH·파이썬 찾기
+def test_merged_path_keeps_order_without_duplicates():
+    from llamalauncher.app.core.envpath import merged_path
+    assert merged_path("/usr/bin:/bin", "/opt/homebrew/bin:/usr/bin", ["/usr/local/bin", "/bin"]) == \
+        "/opt/homebrew/bin:/usr/bin:/bin:/usr/local/bin"
+
+
+def test_find_system_python_prefers_newest_310_plus(monkeypatch, tmp_path):
+    """/usr/bin/python3(3.9)만 PATH에 있는 Finder 앱 상황: 다른 위치의 3.12를 골라야 한다."""
+    import sys
+    from llamalauncher.app.core import installer
+    old, new, newer, bleeding = tmp_path / "py39", tmp_path / "py312", tmp_path / "py311", tmp_path / "py315"
+    versions = {old: (3, 9), new: (3, 12), newer: (3, 11), bleeding: (3, 15)}
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(installer, "python_candidates", lambda: [old, newer, new])
+    monkeypatch.setattr(installer, "python_version", lambda p: versions[p])
+    assert installer.find_system_python() == new
+    monkeypatch.setattr(installer, "python_candidates", lambda: [old])
+    assert installer.find_system_python() is None
+    assert "3.9" in installer.python_help() and "3.10 이상" in installer.python_help()
+
+
+def test_python_candidates_finds_known_locations_with_minimal_path(monkeypatch):
+    """실제 이 컴퓨터에서: PATH가 /usr/bin:/bin뿐이어도 Homebrew·python.org 파이썬을 찾는다."""
+    from llamalauncher.app.core import installer
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    cands = installer.python_candidates()
+    assert cands, "파이썬을 하나도 못 찾음"
+    real = [installer.python_version(p) for p in cands]
+    if any(v and v >= (3, 10) for v in real):  # 3.10+가 설치된 컴퓨터면 반드시 찾아야 한다
+        import sys
+        monkeypatch.setattr(sys, "frozen", True, raising=False)
+        assert installer.find_system_python() is not None
+
+
+def test_login_shell_path_real():
+    """실제 로그인 셸에서 PATH를 읽어 온다 (zsh가 $PATH__MARK를 한 변수로 읽던 문제 방지)."""
+    import sys
+    if sys.platform == "win32":
+        return
+    from llamalauncher.app.core.envpath import login_shell_path
+    p = login_shell_path()
+    assert "/usr/bin" in p.split(":")

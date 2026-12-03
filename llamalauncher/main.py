@@ -19,6 +19,10 @@ from llamalauncher.app.ui.theme import apply_theme
 
 
 def main() -> int:
+    if getattr(sys, "frozen", False):
+        # Finder에서 연 앱도 터미널과 같은 PATH로 brew·python3·개발 도구를 찾게 한다
+        from llamalauncher.app.core.envpath import fix_path
+        fix_path()
     app = QApplication(sys.argv)
     app.setApplicationName("LlamaLauncher")
     app.setApplicationDisplayName("라마런처")

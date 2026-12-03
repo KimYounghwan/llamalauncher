@@ -215,7 +215,7 @@ class Installer:
         if not py.exists():
             base = find_system_python()
             if not base:
-                raise InstallError("파이썬 3.10 이상을 찾지 못했어요. python.org에서 파이썬을 설치한 뒤 다시 시도해 주세요.")
+                raise InstallError(python_help())
             self.log(f"  가상환경 만드는 중: {step.venv} (파이썬 {base})")
             self._command(CommandStep([str(base), "-m", "venv", str(step.venv)]))
         # macOS·Linux는 가상환경의 pip3, Windows는 pip가 자기 자신을 못 바꾸므로 python -m pip
@@ -234,23 +234,66 @@ class Installer:
             p.unlink()
 
 
+PYTHON_DIRS = ["/opt/homebrew/bin", "/usr/local/bin", "/Library/Frameworks/Python.framework/Versions/Current/bin",
+               "/usr/bin"]
+PREFERRED_MAX = (3, 13)
+PY_NAMES = ["python3", "python3.14", "python3.13", "python3.12", "python3.11", "python3.10"]
+
+
+def python_version(p: Path) -> Optional[tuple[int, int]]:
+    try:
+        out = subprocess.run([str(p), "-c", "import sys; print(*sys.version_info[:2])"],
+                             capture_output=True, text=True, timeout=10)
+        major, minor = out.stdout.split()[:2]
+        return int(major), int(minor)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def python_candidates() -> list[Path]:
+    """PATH와 흔한 설치 위치(Homebrew, python.org, /usr/bin)에서 찾은 파이썬들 (중복 제거)."""
+    if sys.platform == "win32":
+        found = [shutil.which(n) for n in ("py", "python")]
+    else:
+        found = [shutil.which(n) for n in PY_NAMES]
+        found += [str(Path(d) / n) for d in PYTHON_DIRS for n in PY_NAMES]
+        found += [str(p / "bin" / "python3") for p in
+                  sorted(Path("/Library/Frameworks/Python.framework/Versions").glob("3.*"), reverse=True)]
+    out, seen = [], set()
+    for f in found:
+        if not f or not os.path.isfile(f) or not os.access(f, os.X_OK):
+            continue
+        key = os.path.realpath(f)
+        if key not in seen:
+            seen.add(key)
+            out.append(Path(f))
+    return out
+
+
 def find_system_python() -> Optional[Path]:
-    """가상환경을 만들 파이썬. 앱이 패키징(frozen)되어 있으면 sys.executable은 앱 자체라 쓰지 않는다."""
+    """가상환경을 만들 파이썬 3.10 이상 (가장 새 버전). 앱이 패키징(frozen)되어 있으면 sys.executable은
+    앱 자체라 쓰지 않는다. macOS 기본 /usr/bin/python3는 3.9라서 보통 Homebrew·python.org 파이썬을 고른다."""
     if not getattr(sys, "frozen", False) and sys.version_info >= (3, 10):
         return Path(sys.executable)
-    # python3를 먼저 쓰고, 너무 오래된 버전이면 버전이 붙은 이름을 찾는다
-    names = ["python3", "python3.13", "python3.12", "python3.11", "python3.10"]
-    if sys.platform == "win32":
-        names = ["py", "python"]
-    for n in names:
-        p = shutil.which(n)
-        if not p:
-            continue
-        out = subprocess.run([p, "-c", "import sys; print(sys.version_info >= (3, 10))"],
-                             capture_output=True, text=True, timeout=10)
-        if out.stdout.strip() == "True":
-            return Path(p)
-    return None
+    found = [(v, p) for p in python_candidates() if (v := python_version(p)) and v >= (3, 10)]
+    if not found:
+        return None
+    # MLX·vLLM 같은 패키지는 아주 새 파이썬용 배포가 늦게 나오므로 3.10~3.13 중 가장 새 것을 먼저 고른다
+    found.sort(key=lambda vp: (vp[0] <= PREFERRED_MAX, vp[0]), reverse=True)
+    return found[0][1]
+
+
+def python_help() -> str:
+    """파이썬 3.10 이상이 없을 때 보여줄 안내 (찾아본 파이썬과 버전 포함)."""
+    seen = [f"{p} ({'.'.join(map(str, v)) if (v := python_version(p)) else '?'})" for p in python_candidates()]
+    msg = "파이썬 3.10 이상을 찾지 못했어요."
+    if seen:
+        msg += " 찾은 파이썬: " + ", ".join(seen) + "."
+    if sys.platform == "darwin":
+        msg += " python.org에서 최신 파이썬을 설치하거나 터미널에서 'brew install python'을 실행한 뒤 다시 시도해 주세요."
+    else:
+        msg += " python.org에서 파이썬을 설치한 뒤 다시 시도해 주세요."
+    return msg
 
 
 def extract_archive(archive: Path, dest: Path) -> None:
