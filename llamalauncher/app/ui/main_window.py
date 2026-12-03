@@ -117,6 +117,7 @@ class MainWindow(QMainWindow):
             self.tabs.setTabEnabled(idx, False)
         self.setCentralWidget(self.tabs)
         self._build_menu()
+        self._build_status_bar()
 
     # ------------------------------------------------------------------ 메뉴
     def _build_menu(self) -> None:
@@ -135,8 +136,13 @@ class MainWindow(QMainWindow):
         wiz.triggered.connect(self.show_wizard)
         logs = help_menu.addAction("기록(로그) 폴더 열기")
         logs.triggered.connect(self._open_logs)
-        about = help_menu.addAction("라마런처 정보")
-        about.triggered.connect(self._about)
+        help_menu.addSeparator()
+        news = help_menu.addAction("✨ 추가된 기능…")
+        news.setMenuRole(QAction.NoRole)
+        news.triggered.connect(lambda: self._about(1))
+        about = help_menu.addAction("앱 소개…")
+        about.setMenuRole(QAction.NoRole)  # macOS에서도 '도움말' 메뉴에 그대로 둔다
+        about.triggered.connect(lambda: self._about(0))
 
     def set_theme(self, mode: str) -> None:
         from .theme import apply_theme
@@ -155,13 +161,29 @@ class MainWindow(QMainWindow):
         d.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(d)))
 
-    def _about(self) -> None:
+    def _about(self, tab: int = 0) -> None:
+        from .about import AboutDialog
+        AboutDialog(self, tab).exec()
+
+    def _build_status_bar(self) -> None:
+        """창 아래쪽 오른편에 버전을 늘 표시한다. 새 버전으로 처음 켜면 추가된 기능을 알려준다."""
         from .. import __version__
-        QMessageBox.about(self, "라마런처 정보",
-                          f"<h3>라마런처 (LlamaLauncher) {__version__}</h3>"
-                          "<p>내 컴퓨터에서 AI 모델을 쉽게 찾고, 받고, 실행하는 프로그램이에요.</p>"
-                          "<p>실행 엔진: llama.cpp · Ollama · LM Studio · KoboldCpp · MLX-LM · vLLM 등<br>"
-                          "모델: Hugging Face</p>")
+        from .about import changes_since
+        self.version_lbl = QLabel(f"라마런처 v{__version__}")
+        self.version_lbl.setObjectName("hint")
+        self.version_lbl.setToolTip("눌러서 추가된 기능 보기")
+        self.version_lbl.setCursor(Qt.PointingHandCursor)
+        self.version_lbl.mousePressEvent = lambda _e: self._about(1)
+        self.statusBar().addPermanentWidget(self.version_lbl)
+        seen = self.settings.last_seen_version
+        if seen != __version__:
+            # 1.0.1 이하는 이 값을 저장하지 않았으므로, 이미 써 온 사용자면 1.0.1에서 올라온 것으로 본다
+            prev = seen or ("1.0.1" if self.settings.first_run_done else "")
+            if prev and changes_since(prev):
+                self.statusBar().showMessage(f"✨ v{__version__}로 업데이트됐어요. 오른쪽 아래 버전을 누르면 추가된 기능을 볼 수 있어요.",
+                                             15000)
+            self.settings.last_seen_version = __version__
+            self.save_settings()
 
     def save_settings(self) -> None:
         try:

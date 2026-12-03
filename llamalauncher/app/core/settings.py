@@ -28,6 +28,7 @@ class Settings:
     models_dir: str = field(default_factory=lambda: str(default_models_dir()))
     theme: str = "system"  # system | light | dark
     first_run_done: bool = False
+    last_seen_version: str = ""   # 새 버전으로 처음 켰을 때 추가 기능 안내용
     launcher_paths: dict[str, str] = field(default_factory=dict)
     recent_models: list[str] = field(default_factory=list)
     last_model: str = ""

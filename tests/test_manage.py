@@ -105,3 +105,27 @@ def test_delete_refuses_running_model(qapp, tmp_path, monkeypatch):
         assert a.exists() and "실행 중" in shown[0]
     finally:
         w.downloads.shutdown()
+
+
+def test_version_in_status_bar_and_about(qapp, tmp_path, monkeypatch):
+    from llamalauncher.app import __version__
+    from llamalauncher.app.ui.about import AboutDialog, changes_since, load_changelog
+    data = load_changelog()
+    assert data["versions"][0]["version"] == __version__, "changelog.json에 지금 버전의 추가 기능을 적어 주세요"
+    assert [v["version"] for v in changes_since("1.0.0", data)][-1] == "1.0.1"
+    assert changes_since(__version__, data) == []
+    monkeypatch.setenv("HOME", str(tmp_path))
+    from llamalauncher.app.core.settings import Settings
+    from llamalauncher.app.ui.main_window import MainWindow
+    monkeypatch.setattr(Settings, "save", lambda self, path=None: None)
+    w = MainWindow(Settings(models_dir=str(tmp_path / "m"), first_run_done=True, last_seen_version="1.0.0"))
+    try:
+        assert w.version_lbl.text() == f"라마런처 v{__version__}"
+        assert "업데이트" in w.statusBar().currentMessage() and w.settings.last_seen_version == __version__
+        titles = [a.text() for m in w.menuBar().actions() for a in m.menu().actions()]
+        assert "앱 소개…" in titles and "✨ 추가된 기능…" in titles
+        d = AboutDialog(w, 1)
+        assert d.tabs.count() == 2 and d.tabs.currentIndex() == 1
+        assert __version__ in d.tabs.widget(1).toPlainText() and "연동" in d.tabs.widget(0).toPlainText()
+    finally:
+        w.downloads.shutdown()
