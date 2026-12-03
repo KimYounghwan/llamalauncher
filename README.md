@@ -36,7 +36,7 @@ llama.cpp를 기본 엔진으로 사용하며 macOS와 Windows에서 동작합�
 ### macOS · Linux
 ```bash
 python3 -m venv .venv
-.venv/bin/python3 -m pip install -r requirements.txt
+.venv/bin/pip3 install -r requirements.txt
 .venv/bin/python3 -m llamalauncher.main
 ```
 
@@ -47,7 +47,7 @@ py -m venv .venv
 .venv\Scripts\python -m llamalauncher.main
 ```
 
-macOS·Linux에서는 `python3` 명령을 써요. Windows는 `python3`가 스토어 바로가기일 수 있어 `py`/`python`을 써요.
+macOS·Linux에서는 `python3`, `pip3` 명령을 써요. Windows는 `python3`가 스토어 바로가기일 수 있어 `py`/`python`을 써요.
 
 옵션: `--no-wizard` (시작 마법사 끄기), `--smoke-test` (창을 띄웠다가 스스로 종료 — 빌드 확인용)
 
@@ -65,7 +65,7 @@ macOS·Linux에서는 `python3` 명령을 써요. Windows는 `python3`가 스토
 
 ## 테스트
 ```bash
-.venv/bin/python3 -m pip install -r requirements-dev.txt
+.venv/bin/pip3 install -r requirements-dev.txt
 .venv/bin/python3 -m pytest
 ```
 Windows/Linux 전용 코드(레지스트리, nvidia-smi, winget 등)는 가짜 출력(mock)으로 검증해요.

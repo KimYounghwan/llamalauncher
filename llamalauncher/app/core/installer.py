@@ -22,7 +22,7 @@ from typing import Callable, Optional
 import requests
 
 from .launchers.base import (
-    CommandStep, GithubReleaseStep, InstallPlan, OpenUrlStep, PYTHON, RemovePathStep, VenvPipStep, app_home, venv_bin,
+    CommandStep, GithubReleaseStep, InstallPlan, OpenUrlStep, PIP, PYTHON, RemovePathStep, VenvPipStep, app_home, venv_bin,
 )
 
 Log = Callable[[str], None]
@@ -218,8 +218,10 @@ class Installer:
                 raise InstallError("파이썬 3.10 이상을 찾지 못했어요. python.org에서 파이썬을 설치한 뒤 다시 시도해 주세요.")
             self.log(f"  가상환경 만드는 중: {step.venv} (파이썬 {base})")
             self._command(CommandStep([str(base), "-m", "venv", str(step.venv)]))
-        self._command(CommandStep([str(py), "-m", "pip", "install", "--upgrade", "pip"]))
-        args = [str(py), "-m", "pip", "install"] + (["--upgrade"] if step.upgrade else []) + step.packages
+        # macOS·Linux는 가상환경의 pip3, Windows는 pip가 자기 자신을 못 바꾸므로 python -m pip
+        pip = [str(py), "-m", "pip"] if sys.platform == "win32" else [str(venv_bin(step.venv, PIP))]
+        self._command(CommandStep(pip + ["install", "--upgrade", "pip"]))
+        args = pip + ["install"] + (["--upgrade"] if step.upgrade else []) + step.packages
         self._command(CommandStep(args))
 
     def _remove(self, step: RemovePathStep) -> None:

@@ -10,7 +10,7 @@ from typing import Callable, Optional
 import requests
 
 from .base import (
-    CommandStep, GithubReleaseStep, InstallPlan, Launcher, LauncherStatus, OpenUrlStep, PYTHON, RemovePathStep, ServeSpec,
+    CommandStep, GithubReleaseStep, InstallPlan, Launcher, LauncherStatus, OpenUrlStep, PIP, PYTHON, RemovePathStep, ServeSpec,
     VenvPipStep, bin_dir, brew_plan, env_path, exe_name, has_brew, has_winget, run_capture, venv_bin, venv_dir,
     which, winget_plan,
 )
@@ -124,12 +124,12 @@ class _VenvLauncher(Launcher):
         return LauncherStatus(installed=True, path=Path(path), version=version or "설치됨")
 
     def install_plans(self, system):
-        return [InstallPlan("라마런처 전용 파이썬 환경에 설치", [VenvPipStep(self.venv, [self.package], f"pip install {self.package}")],
+        return [InstallPlan("라마런처 전용 파이썬 환경에 설치", [VenvPipStep(self.venv, [self.package], f"{PIP} install {self.package}")],
                             note=f"설치 위치: {self.venv} (시스템 파이썬은 건드리지 않아요)")]
 
     def update_plans(self, system, status):
         if status.path and str(self.venv) in str(status.path):
-            return [InstallPlan("최신 버전으로 업데이트", [VenvPipStep(self.venv, [self.package], f"pip install -U {self.package}", upgrade=True)])]
+            return [InstallPlan("최신 버전으로 업데이트", [VenvPipStep(self.venv, [self.package], f"{PIP} install -U {self.package}", upgrade=True)])]
         return []
 
     def uninstall_plans(self, status):

@@ -188,6 +188,7 @@ def venv_dir(launcher_id: str) -> Path:
 
 # 파이썬 실행 명령: macOS·Linux는 python3 (Windows는 python3가 스토어 바로가기일 수 있어 python)
 PYTHON = "python" if sys.platform == "win32" else "python3"
+PIP = "pip" if sys.platform == "win32" else "pip3"
 
 
 def venv_bin(venv: Path, name: str) -> Path:

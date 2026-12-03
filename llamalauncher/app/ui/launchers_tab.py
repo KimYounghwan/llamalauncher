@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 from ..core.hardware import SystemInfo
 from ..core.installer import Installer, InstallError
 from ..core.launchers import FORMAT_LABELS, Launcher, LauncherStatus, all_launchers
-from ..core.launchers.base import CommandStep, GithubReleaseStep, InstallPlan, OpenUrlStep, RemovePathStep, VenvPipStep
+from ..core.launchers.base import PIP, CommandStep, GithubReleaseStep, InstallPlan, OpenUrlStep, RemovePathStep, VenvPipStep
 from ..core.settings import Settings
 from .workers import run_in_background
 
@@ -33,7 +33,7 @@ def describe_plan(plan: InstallPlan) -> str:
         elif isinstance(st, GithubReleaseStep):
             lines.append(f"• GitHub {st.repo} 최신 배포에서 이 컴퓨터용 파일을 받아 {st.dest}에 설치")
         elif isinstance(st, VenvPipStep):
-            lines.append(f"• 전용 파이썬 환경({st.venv})에 설치: pip install {' '.join(st.packages)}")
+            lines.append(f"• 전용 파이썬 환경({st.venv})에 설치: {PIP} install {' '.join(st.packages)}")
         elif isinstance(st, RemovePathStep):
             lines.append(f"• 삭제: {st.path}")
         elif isinstance(st, OpenUrlStep):

@@ -8,8 +8,8 @@ if [ ! -d .venv ]; then
   "$PY" -m venv .venv
 fi
 source .venv/bin/activate
-python3 -m pip install -q --upgrade pip
-python3 -m pip install -q -r requirements.txt pyinstaller
+pip3 install -q --upgrade pip
+pip3 install -q -r requirements.txt pyinstaller
 
 [ -f assets/icon.icns ] || python3 tools/make_icons.py
 
