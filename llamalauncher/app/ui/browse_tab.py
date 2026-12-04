@@ -51,6 +51,7 @@ class _SortItem(QTableWidgetItem):
 class BrowseTab(QWidget):
     download_requested = Signal(object, object, object)   # (HFModel, QuantFile, Optional[QuantFile] mmproj)
     ollama_pull_requested = Signal(str, str)              # (저장소, 양자화) → ollama pull hf.co/저장소:양자화
+    uzu_pull_requested = Signal(str)                      # 저장소 → mirai가 직접 받는다
 
     def __init__(self, settings: Settings, client: HFClient, save_settings):
         super().__init__()
@@ -66,6 +67,7 @@ class BrowseTab(QWidget):
         self._detail_seq = 0
         self.fmt = settings.hf_format or "gguf"
         self.ollama_available = False
+        self.uzu_available = False
 
         root = QHBoxLayout(self)
         split = QSplitter(Qt.Horizontal)
@@ -430,8 +432,12 @@ class BrowseTab(QWidget):
         if rec_row is not None:
             self.f_table.selectRow(rec_row)
         if not files.quants:
-            what = {"gguf": "GGUF 모델 파일", "mlx": "MLX 모델", "safetensors": "safetensors 모델"}.get(self.fmt, "모델")
+            what = {"gguf": "GGUF 모델 파일", "mlx": "MLX 모델", "safetensors": "safetensors 모델",
+                    "uzu": "uzu 모델"}.get(self.fmt, "모델")
             self.d_summary.append(f"\n⚠️ 이 저장소에는 받을 수 있는 {what}이 없어요.")
+        elif self.fmt == "uzu":
+            self.d_summary.append("\nℹ️ uzu 모델은 uzu(mirai)가 직접 받아 ~/.cache/mirai 에 저장해요. "
+                                  "[⬇️ 받기]를 누르면 [런처] 탭에서 받는 과정이 보여요.")
         elif self.fmt != "gguf":
             self.d_summary.append("\nℹ️ 이 형식은 저장소의 모델 폴더 전체(설정·토크나이저 포함)를 받아요.")
         self._update_download_btn()
@@ -463,6 +469,9 @@ class BrowseTab(QWidget):
         return None
 
     def _download_recommended(self) -> None:
+        if self.fmt == "uzu" and self.current:
+            self.uzu_pull_requested.emit(self.current.id)
+            return
         if not (self.files and self.current and self.system):
             return
         m = self.current
@@ -473,5 +482,7 @@ class BrowseTab(QWidget):
 
     def _download_selected(self) -> None:
         q = self._selected_quant()
-        if q and self.current:
+        if q and self.current and self.fmt == "uzu":
+            self.uzu_pull_requested.emit(self.current.id)
+        elif q and self.current:
             self.download_requested.emit(self.current, q, self._mmproj_choice())

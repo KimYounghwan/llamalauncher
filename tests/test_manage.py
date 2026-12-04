@@ -174,3 +174,79 @@ def test_login_shell_path_real():
     from llamalauncher.app.core.envpath import login_shell_path
     p = login_shell_path()
     assert "/usr/bin" in p.split(":")
+
+
+# ---------------------------------------------------------------- uzu (Mirai) 엔진 — 모델을 받지 않고 확인
+def _uzu_model(root, name="alibaba-qwen3.5-0.8b-mirai-mirai-m-4"):
+    d = root / ".cache" / "mirai" / "models" / "mirai" / name / "abc123"
+    d.mkdir(parents=True)
+    (d / "config.json").write_text(json.dumps({"type": "LanguageModelConfig", "token_codec_config": {},
+                                               "decoder_config": {"num_layers": 24}, "generation_config": {}}))
+    (d / "model.safetensors").write_bytes(b"\0" * 1024)
+    return d
+
+
+def test_uzu_models_in_library_and_delete(tmp_path, monkeypatch):
+    monkeypatch.setattr(lib, "_home", lambda: tmp_path)
+    d = _uzu_model(tmp_path)
+    # 받는 중(모델 파일 없이 lock만 있는) 폴더는 목록에 안 나온다
+    partial = tmp_path / ".cache/mirai/models/mirai/alibaba-qwen3.8-27b-mirai-mirai-m-4/rev"
+    partial.mkdir(parents=True)
+    (partial / "config.json").write_text("{}")
+    (partial / "model.safetensors.lock").write_text("x")
+    src = lib.LibrarySources(models_dir=tmp_path / "models", include_external=True, home=tmp_path)
+    models = [m for m in lib.collect(src) if m.source == lib.Source.MIRAI]
+    assert len(models) == 1
+    m = models[0]
+    assert m.fmt == "uzu" and m.path == d and m.quant == "Mirai-M 4bit" and m.repo == "qwen3.5-0.8b"
+    assert lib.engine_accepts(("uzu",), m) and not lib.engine_accepts(("safetensors",), m)
+    assert m.deletable and lib.files_of(m) == [d.parent]
+    lib.delete_model(m, tmp_path / "models")
+    assert not d.parent.exists() and partial.exists()
+
+
+def test_uzu_launcher(monkeypatch, tmp_path):
+    from llamalauncher.app.core.launchers import by_id, uzu
+    from llamalauncher.app.core.launchers.base import GithubReleaseStep, LauncherStatus
+    from llamalauncher.app.core.recommender import ServerOptions
+    from tests.test_stage5 import system
+    l = by_id("uzu")
+    monkeypatch.setattr(uzu.sys, "platform", "darwin")
+    monkeypatch.setattr(uzu.platform, "machine", lambda: "arm64")
+    monkeypatch.setattr(uzu, "macos_major", lambda: 26)
+    assert l.availability(system())[0]
+    monkeypatch.setattr(uzu, "macos_major", lambda: 15)
+    assert "macOS 26" in l.availability(system())[1]
+    assert not l.availability(system("intel", "x86_64"))[0]
+    names = ["latest.json", "mirai-0.7.7-aarch64-apple-darwin.dmg", "mirai-aarch64-apple-darwin.tar.gz",
+             "mirai-x86_64-apple-darwin.tar.gz"]
+    assert uzu.pick_cli_asset(names) == ["mirai-aarch64-apple-darwin.tar.gz"]
+    step = l.install_plans(system())[0].steps[0]
+    assert isinstance(step, GithubReleaseStep) and step.repo == "trymirai/uzu"
+    st = LauncherStatus(installed=True, path=tmp_path / "mirai", version="0.7.7")
+    d = _uzu_model(tmp_path)
+    spec = l.serve_spec(st, str(d), ServerOptions(port=8000, api_key="k"))
+    assert spec.args == ["server", "--model", str(d), "--host", spec.host, "--port", "8000"]
+    assert spec.health_path == "/v1/models" and any("API 키" in n for n in spec.notes)
+    pull = l.pull_plan(st, "trymirai/Qwen3.5-4B-M").steps[0]
+    assert pull.args[1:3] == ["--model", "trymirai/Qwen3.5-4B-M"] and "--message" in pull.args
+
+
+def test_uzu_detect_real_binary_version(tmp_path, monkeypatch):
+    """mirai --version 출력('cli 0.7.7')에서 버전을 읽는다 (가짜 실행 파일)."""
+    from llamalauncher.app.core.launchers import by_id
+    exe = tmp_path / "mirai"
+    exe.write_text("#!/bin/sh\necho 'cli 0.7.7'\n")
+    exe.chmod(0o755)
+    st = by_id("uzu").detect(str(exe))
+    assert st.installed and st.version == "0.7.7"
+
+
+def test_hf_uzu_format():
+    from llamalauncher.app.core.hf_client import parse_repo_snapshot, quant_hint, repo_variant_label
+    assert repo_variant_label("trymirai/Qwen3.8-27B-M", "uzu") == "Mirai-M"
+    assert quant_hint("trymirai/Qwen3.5-4B-L", "uzu") == "Q8_0"
+    entries = [{"type": "file", "path": p, "size": s} for p, s in
+               [("config.json", 10), ("model.safetensors", 1000), ("tokenizer.json", 5), ("README.md", 3)]]
+    f = parse_repo_snapshot("trymirai/Qwen3.5-0.8B-M", entries, "uzu")
+    assert f.quants[0].kind == "uzu" and f.quants[0].quant == "Mirai-M" and "README.md" not in f.quants[0].paths

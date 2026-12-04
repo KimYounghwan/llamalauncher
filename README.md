@@ -8,12 +8,12 @@ llama.cpp를 기본 엔진으로 사용하며 macOS와 Windows에서 동작합�
 | 탭 | 기능 |
 |---|---|
 | 📊 대시보드 | CPU·메모리·GPU·디스크를 자동으로 확인하고 "이 컴퓨터는 어느 크기 모델까지 원활한지" 알려줘요 |
-| 🔍 모델 찾기 | 허깅페이스에서 카테고리별(추천·대화·한국어·코딩·추론·비전·임베딩·경량) 모델을 이 컴퓨터 적합도와 함께 보여줘요. 형식(GGUF·MLX·safetensors) 선택, ⭐ 추천 파일 |
+| 🔍 모델 찾기 | 허깅페이스에서 카테고리별(추천·대화·한국어·코딩·추론·비전·임베딩·경량) 모델을 이 컴퓨터 적합도와 함께 보여줘요. 형식(GGUF·MLX·uzu·safetensors) 선택, ⭐ 추천 파일 |
 | ⬇️ 다운로드 | 이어받기·일시정지·SHA-256 검증·동시 다운로드 제한, 비공개 모델용 토큰(OS 키체인 저장) |
 | 📁 내 모델 | 받은 모델, 직접 고른 파일, 가져온 폴더, LM Studio·Ollama·허깅페이스 캐시 모델을 한곳에서 보고 실행. 모델 파일 삭제(여러 개 한 번에, Delete 키), 사용 용량·남은 공간 표시 |
-| ▶️ 서버 | 내 모델 목록이 자동으로 모델 선택 목록에 연동(받기·삭제 즉시 반영, 엔진에 맞는 형식만), 실행 엔진(llama.cpp·Ollama·KoboldCpp·MLX-LM·vLLM) 선택, 🪄 이 컴퓨터에 맞게 자동 설정, 프리셋(빠르게·균형·긴 대화·코딩 에이전트용), 명령어 미리보기, 실시간 기록·속도·메모리 |
+| ▶️ 서버 | 내 모델 목록이 자동으로 모델 선택 목록에 연동(받기·삭제 즉시 반영, 엔진에 맞는 형식만), 실행 엔진(llama.cpp·Ollama·KoboldCpp·MLX-LM·uzu·vLLM) 선택, 🪄 이 컴퓨터에 맞게 자동 설정, 프리셋(빠르게·균형·긴 대화·코딩 에이전트용), 명령어 미리보기, 실시간 기록·속도·메모리 |
 | 💬 채팅 테스트 | 스트리밍 답변, 시스템 프롬프트, 생각 과정 보기, 속도 표시 |
-| 🚀 런처 | 실행 엔진 8종의 설치 상태 확인과 자동 설치·업데이트·제거 (Homebrew·winget·GitHub 배포·전용 파이썬 환경) |
+| 🚀 런처 | 실행 엔진 9종(uzu 포함)의 설치 상태 확인과 자동 설치·업데이트·제거 (Homebrew·winget·GitHub 배포·전용 파이썬 환경) |
 | 🔌 연동 | Claude Code·OpenCode·Codex·Continue·Cline·Copilot·Aider·Zed·JetBrains·Cursor·Open WebUI 설정 자동 생성·적용·되돌리기, 연결 테스트 |
 
 처음 실행하면 **시작 마법사**가 사양 확인 → 엔진 설치 → 추천 모델 받기 → 자동 설정으로 실행 → 첫 대화까지 안내해요
@@ -29,6 +29,7 @@ llama.cpp를 기본 엔진으로 사용하며 macOS와 Windows에서 동작합�
 - [x] 4단계: 내 모델(LM Studio·Ollama 모델 자동 탐지, 폴더 가져오기) + 파일 직접 선택 + 채팅 테스트(스트리밍)
 - [x] 5단계: 런처 8종(llama.cpp·Ollama·LM Studio·KoboldCpp·MLX-LM·vLLM·Jan·text-generation-webui) 감지·자동 설치, 엔진별 서버 실행, 형식별(GGUF·MLX·safetensors) 모델 찾기
 - [x] 6단계: 개발 도구 연동 12종 (Claude Code·OpenCode·Codex는 실제 CLI로 동작 확인), 설정 병합·백업·되돌리기, 연결 테스트, Claude Code 호환 주소
+- [x] 추가: uzu (Mirai) 엔진 — Apple Silicon 전용 고속 엔진, 모델은 uzu가 직접 받아 `~/.cache/mirai`에 저장
 - [x] 7단계: 첫 실행 마법사, 테마(시스템·밝게·어둡게), PyInstaller 빌드 (macOS .app/.dmg, Windows .exe/.zip)
 
 ## 실행 방법 (소스에서)
@@ -89,7 +90,7 @@ llamalauncher/
   app/core/recommender.py    # 메모리 계산, 적합도(쾌적/느림/부족), llama-server 추천 옵션, 프리셋
   app/core/settings.py       # 설정 저장 (OS별 사용자 설정 폴더)
   app/core/gguf.py           # GGUF 헤더(층 수, 최대 문맥, 채팅 템플릿, 양자화) 읽기
-  app/core/launchers/        # 런처 어댑터: 감지·설치 계획·서버 실행 방법 (llamacpp, ollama, others)
+  app/core/launchers/        # 런처 어댑터: 감지·설치 계획·서버 실행 방법 (llamacpp, ollama, uzu, others)
   app/core/installer.py      # 설치 실행기 (brew/winget 명령, GitHub 배포 받기·압축 풀기, 전용 파이썬 환경 pip)
   app/core/server.py         # 서버 실행/중지/상태 감시 (QProcess, 엔진별 상태 확인 주소, 준비 단계)
   app/core/server_log.py     # 로그 분류, 속도 추출, 오류를 쉬운 말로 설명

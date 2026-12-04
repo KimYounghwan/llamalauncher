@@ -200,7 +200,7 @@ def test_installer_cancel_before_step():
 # ---------------------------------------------------------------- 런처 어댑터
 def test_all_launchers_have_metadata():
     ids = [l.id for l in all_launchers()]
-    assert ids == ["llamacpp", "ollama", "lmstudio", "koboldcpp", "mlx", "vllm", "jan", "tgwui"]
+    assert ids == ["llamacpp", "ollama", "lmstudio", "koboldcpp", "mlx", "uzu", "vllm", "jan", "tgwui"]
     for l in all_launchers():
         assert l.name and l.description and l.homepage and l.formats
 

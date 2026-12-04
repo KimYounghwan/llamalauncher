@@ -97,6 +97,7 @@ class MainWindow(QMainWindow):
         self.models.models_changed.connect(self.server.refresh_model_names)
         self.chat.go_to_server.connect(lambda: self.tabs.setCurrentIndex(self.server_index))
         self.browse.download_requested.connect(self._on_download_requested)
+        self.browse.uzu_pull_requested.connect(self._uzu_pull)
         self.downloads.run_model.connect(self._run_model)
         self.downloads.active_count_changed.connect(self._on_downloads_count)
         self.downloads.active_count_changed.connect(lambda _n: self.models.refresh_later())
@@ -224,10 +225,13 @@ class MainWindow(QMainWindow):
         apple = _sys.platform == "darwin" and (self.dashboard.system is None or self.dashboard.system.arch == "arm64")
         if apple:
             opts.append(("mlx", "MLX — MLX-LM·LM Studio (Apple Silicon)"))
+            if by_id("uzu").availability(self.dashboard.system)[0]:
+                opts.append(("uzu", "uzu (Mirai) — Apple Silicon 고속 엔진"))
         if by_id("vllm").availability(self.dashboard.system)[0] or getattr(statuses.get("vllm"), "installed", False):
             opts.append(("safetensors", "safetensors — vLLM (Linux+NVIDIA)"))
         self.browse.set_format_options(opts)
         self.browse.ollama_available = bool(getattr(statuses.get("ollama"), "installed", False))
+        self.browse.uzu_available = bool(getattr(statuses.get("uzu"), "installed", False))
         self.browse._update_download_btn()
         st = statuses.get(self.server.launcher.id)
         cur = self.server.launcher_status
@@ -319,6 +323,17 @@ class MainWindow(QMainWindow):
         self.tabs.setCurrentIndex(self.launchers_index)
         self.launchers.run_plan(by_id("ollama"), plan, "받기")
 
+    def _uzu_pull(self, repo: str) -> None:
+        from ..core.launchers import by_id
+        st = self.launchers.statuses.get("uzu")
+        if not (st and st.installed and st.path):
+            QMessageBox.information(self, "uzu 없음", "uzu(mirai)가 설치되어 있지 않아요. [런처] 탭에서 먼저 설치해 주세요.")
+            self.tabs.setCurrentIndex(self.launchers_index)
+            return
+        launcher = by_id("uzu")
+        self.tabs.setCurrentIndex(self.launchers_index)
+        self.launchers.run_plan(launcher, launcher.pull_plan(st, repo), "받기")
+
     def _run_model(self, path: str, mmproj=None) -> None:
         if self.server.controller.is_active and self.server.running.get("model_path") != path:
             if QMessageBox.question(self, "다른 모델이 실행 중이에요",
@@ -330,7 +345,7 @@ class MainWindow(QMainWindow):
         from ..core.launchers import by_id
         from ..core.model_library import dir_format
         if Path(path).is_dir():
-            want = "mlx" if dir_format(Path(path)) == "mlx" else "vllm"
+            want = {"mlx": "mlx", "uzu": "uzu"}.get(dir_format(Path(path)), "vllm")
             ok, why = by_id(want).availability(self.dashboard.system)
             if not ok:
                 QMessageBox.information(self, "이 컴퓨터에서 실행할 수 없는 형식이에요", f"{by_id(want).name}: {why}")

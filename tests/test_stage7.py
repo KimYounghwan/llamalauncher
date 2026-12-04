@@ -90,7 +90,7 @@ def test_app_smoke_test(tmp_path):
     p = subprocess.run([sys.executable, "-m", "llamalauncher.main", "--smoke-test"], cwd=ROOT, env=env,
                        capture_output=True, text=True, timeout=90)
     assert "SMOKE-TEST OK" in p.stdout, p.stdout + p.stderr
-    assert "tabs=8" in p.stdout and "integrations=12" in p.stdout
+    assert "tabs=8" in p.stdout and "launchers=9" in p.stdout and "integrations=12" in p.stdout
 
 
 def test_pyinstaller_spec_includes_data():

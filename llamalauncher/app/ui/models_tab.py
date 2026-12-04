@@ -289,7 +289,7 @@ class ModelsTab(QWidget):
                 fit_item.setToolTip(fit.reason)
             src_item = _SortItem(lib.Source.LABELS.get(m.source, m.source))
             src_item.setData(Qt.UserRole, m.source)
-            qtext = (m.quant or "—") + {"mlx": " · MLX", "safetensors": " · safetensors"}.get(m.fmt, "")
+            qtext = (m.quant or "—") + {"mlx": " · MLX", "safetensors": " · safetensors", "uzu": " · uzu"}.get(m.fmt, "")
             for c, it in enumerate([name_item, QTableWidgetItem(qtext), size_item, src_item,
                                     date_item, fit_item]):
                 self.table.setItem(r, c, it)
@@ -389,8 +389,8 @@ class ModelsTab(QWidget):
             if params:
                 kv.append(("크기(파라미터)", e(params)))
         if m.is_dir:
-            kv.append(("형식", "MLX (Apple Silicon 전용, MLX-LM으로 실행)" if m.fmt == "mlx"
-                       else "safetensors (vLLM으로 실행)"))
+            kv.append(("형식", {"mlx": "MLX (Apple Silicon 전용, MLX-LM으로 실행)",
+                               "uzu": "uzu / Mirai (Apple Silicon 전용, uzu로 실행)"}.get(m.fmt, "safetensors (vLLM으로 실행)")))
             if m.dir_meta.get("model_type"):
                 kv.append(("구조(아키텍처)", e(str(m.dir_meta["model_type"]))))
             if m.dir_meta.get("ctx"):

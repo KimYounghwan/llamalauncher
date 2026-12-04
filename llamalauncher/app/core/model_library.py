@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sys
 from dataclasses import dataclass, field
@@ -31,9 +32,11 @@ class Source:
     LMSTUDIO = "lmstudio"
     OLLAMA = "ollama"
     HFCACHE = "hfcache"
+    MIRAI = "mirai"         # uzu(mirai)가 받아 둔 모델 (~/.cache/mirai/models)
 
     LABELS = {DOWNLOAD: "⬇️ 받은 모델", ADDED: "📄 직접 추가", FOLDER: "📁 폴더",
-              LMSTUDIO: "🧪 LM Studio", OLLAMA: "🦙 Ollama", HFCACHE: "🤗 HF 캐시"}
+              LMSTUDIO: "🧪 LM Studio", OLLAMA: "🦙 Ollama", HFCACHE: "🤗 HF 캐시",
+              MIRAI: "🌀 uzu"}
 
 
 @dataclass
@@ -80,6 +83,8 @@ class LocalModel:
             return self.manifest is not None
         if self.source == Source.HFCACHE:
             return hf_cache_repo(self.path) is not None
+        if self.source == Source.MIRAI:
+            return mirai_model_root(self.path) is not None
         return True
 
 
@@ -123,12 +128,46 @@ def is_model_dir(d: Path) -> bool:
         return False
 
 
+def is_uzu_config(config: dict) -> bool:
+    """uzu(Mirai) 형식: config.json에 type=LanguageModelConfig와 decoder_config가 있다."""
+    return isinstance(config, dict) and "decoder_config" in config and (
+        "token_codec_config" in config or str(config.get("type", "")).endswith("ModelConfig"))
+
+
+def mirai_dirs(home: Optional[Path] = None) -> list[Path]:
+    """uzu(mirai)가 모델을 받아 두는 곳."""
+    d = (home or _home()) / ".cache" / "mirai" / "models"
+    return [d] if d.is_dir() else []
+
+
+def mirai_model_root(rev_dir: Path) -> Optional[Path]:
+    """~/.cache/mirai/models/<출처>/<모델 이름>/<리비전> 에서 지울 단위인 <모델 이름> 폴더."""
+    p = rev_dir.parent
+    for root in mirai_dirs():
+        try:
+            if root.resolve() in p.resolve().parents and p.resolve().parent != root.resolve():
+                return p
+        except OSError:
+            return None
+    return None
+
+
+def mirai_label(name: str) -> tuple[str, str]:
+    """'alibaba-qwen3.5-0.8b-mirai-mirai-m-4' → ('qwen3.5-0.8b', 'Mirai-M 4bit')."""
+    m = re.match(r"^(?:[a-z0-9]+-)?(.+?)-mirai-mirai-([a-z]+)-(\d+)$", name)
+    if not m:
+        return name, ""
+    return m.group(1), f"Mirai-{m.group(2).upper()} {m.group(3)}bit"
+
+
 def dir_format(d: Path, config: Optional[dict] = None) -> str:
     if config is None:
         try:
             config = json.loads((d / "config.json").read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             config = {}
+    if is_uzu_config(config):
+        return "uzu"
     q = config.get("quantization")
     if isinstance(q, dict) and "group_size" in q or "mlx" in str(d).lower():
         return "mlx"
@@ -340,6 +379,22 @@ def _load_dir_info(m: LocalModel) -> LocalModel:
         m.error = f"config.json을 읽을 수 없어요: {e}"
         return m
     m.fmt = dir_format(m.path, cfg)
+    if m.fmt == "uzu":
+        dec = cfg.get("decoder_config") or {}
+        gen = cfg.get("generation_config") or {}
+        m.dir_meta = {"model_type": "uzu", "layers": dec.get("num_layers") or len(dec.get("layer_configs") or []) or None,
+                      "ctx": dec.get("context_length") or gen.get("context_length")}
+        if m.source == Source.MIRAI:
+            base, label = mirai_label(m.path.parent.name)
+            m.repo = m.repo or base
+            m.quant = m.quant or label
+        else:
+            m.quant = m.quant or repo_variant_label(m.repo or m.path.name, "uzu")
+        try:
+            m.size = sum(f.stat().st_size for f in m.path.rglob("*") if f.is_file())
+        except OSError:
+            pass
+        return m
     text = cfg.get("text_config") if isinstance(cfg.get("text_config"), dict) else cfg
     m.dir_meta = {
         "model_type": cfg.get("model_type", ""),
@@ -413,7 +468,7 @@ def collect(src: LibrarySources, read_headers: bool = True) -> list[LocalModel]:
         if len(rel) >= 3:
             m.repo = f"{rel[0]}/{rel[1]}"
         add(m)
-    for sub in ("mlx", "safetensors"):
+    for sub in ("mlx", "safetensors", "uzu"):
         for d in scan_model_dirs(mdir / sub, max_depth=2):
             m = _file_model(d, Source.DOWNLOAD)
             m.repo = d.name.replace("__", "/", 1) if "__" in d.name else ""
@@ -451,6 +506,9 @@ def collect(src: LibrarySources, read_headers: bool = True) -> list[LocalModel]:
         for d in ollama_dirs(src.home):
             for m in scan_ollama(d):
                 add(m)
+        for d in mirai_dirs(src.home):
+            for md in scan_model_dirs(d, max_depth=4):
+                add(_file_model(md, Source.MIRAI))
 
     out = list(models.values())
     if read_headers:
@@ -466,6 +524,9 @@ def files_of(m: LocalModel, others: Iterable[LocalModel] = ()) -> list[Path]:
     if m.source == Source.HFCACHE:
         repo = hf_cache_repo(m.path)
         return [repo] if repo else []
+    if m.source == Source.MIRAI:
+        root = mirai_model_root(m.path)
+        return [root] if root else []
     if m.source == Source.OLLAMA:
         store = ollama_store_of(m)
         if not store or not m.manifest:

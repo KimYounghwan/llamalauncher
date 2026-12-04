@@ -31,6 +31,7 @@ CATALOG_PATH = Path(__file__).resolve().parent.parent / "data" / "catalog.json"
 
 # 형식(런처)별 검색 필터 — 5단계에서 런처가 늘어나면 여기에 추가
 FORMAT_FILTERS = {"gguf": "gguf", "mlx": "mlx", "safetensors": "safetensors"}
+UZU_AUTHOR = "trymirai"   # uzu(Mirai) 형식 모델은 이 제작자 저장소에만 있다
 
 
 class HFError(Exception):
@@ -268,6 +269,9 @@ _REPO_SKIP = re.compile(r"(^|/)(readme|license|notice|use_policy)[^/]*$|^origina
 
 def repo_variant_label(repo: str, fmt: str) -> str:
     name = repo.split("/")[-1]
+    if fmt == "uzu":
+        m = re.search(r"-([SML])$", name)
+        return f"Mirai-{m.group(1)}" if m else "Mirai"
     m = re.search(r"(\d)[-_]?bit", name, re.I)
     if m:
         return f"{m.group(1)}bit"
@@ -300,6 +304,7 @@ def quant_hint(name: str, fmt: str) -> str:
         return "Q4_K_M"
     label = repo_variant_label(name, fmt)
     return {"8bit": "Q8_0", "6bit": "Q6_K", "5bit": "Q5_K_M", "4bit": "Q4_K_M", "3bit": "Q3_K_M", "2bit": "Q2_K",
+            "Mirai-S": "Q3_K_M", "Mirai-M": "Q4_K_M", "Mirai-L": "Q8_0", "Mirai": "Q4_K_M",
             "AWQ": "Q4_K_M", "GPTQ": "Q4_K_M", "FP8": "Q8_0", "MXFP4": "Q4_0", "NVFP4": "Q4_0"}.get(label, "F16")
 
 
@@ -429,7 +434,8 @@ class HFClient:
 
     # ---- 검색
     def _query(self, q: dict, fmt: str, limit: int, sort: str, use_cache: bool) -> list[HFModel]:
-        params: list[tuple[str, Any]] = [("filter", FORMAT_FILTERS.get(fmt, fmt))]
+        params: list[tuple[str, Any]] = ([("author", UZU_AUTHOR)] if fmt == "uzu"
+                                         else [("filter", FORMAT_FILTERS.get(fmt, fmt))])
         for k, v in q.items():
             params.append((k, v))
         params += [("sort", sort), ("direction", -1), ("limit", limit)]
@@ -464,7 +470,8 @@ class HFClient:
         cat_trusted = bool(cat and cat.trusted_only)
         out = []
         for m in models:
-            if fmt == "safetensors" and ("mlx" in m.tags or "gguf" in m.tags or "mlx" in m.id.lower()):
+            if fmt == "safetensors" and ("mlx" in m.tags or "gguf" in m.tags or "mlx" in m.id.lower()
+                                         or m.author.lower() == UZU_AUTHOR):
                 continue  # MLX/GGUF 저장소도 safetensors 태그가 붙어 있어 섞여 나온다
             if hide_risky and self.catalog.is_hidden(m.id):
                 continue
@@ -495,7 +502,7 @@ class HFClient:
     def list_files(self, repo: str, use_cache: bool = True, fmt: str = "gguf") -> RepoFiles:
         data = self.get_json(f"/api/models/{repo}/tree/main", [("recursive", "true")], use_cache=use_cache)
         entries = data if isinstance(data, list) else []
-        if fmt in ("mlx", "safetensors"):
+        if fmt in ("mlx", "safetensors", "uzu"):
             return parse_repo_snapshot(repo, entries, fmt)
         return parse_tree(repo, entries)
 
