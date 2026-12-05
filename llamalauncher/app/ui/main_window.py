@@ -83,6 +83,10 @@ class MainWindow(QMainWindow):
         self.integrations.go_to_server.connect(lambda: self.tabs.setCurrentIndex(self.server_index))
         self.integrations.agent_preset_requested.connect(self._agent_preset)
         self.integrations.find_models.connect(self._find_category)
+        self.integrations.launch_dirs = settings.launch_dirs
+        self.integrations.save_settings = self.save_settings
+        self.integrations.start_server = self._start_server_for_tool
+        self.integrations.server_active = lambda: self.server.controller.is_active
         self.integrations.detect_tools()
         self.server.name_for = self.models.display_name_for
         self.server.mmproj_for = self.models.mmproj_for
@@ -288,6 +292,12 @@ class MainWindow(QMainWindow):
             total_ram=self.dashboard.system.total_ram if self.dashboard.system else 0,
             anthropic_base_url=f"http://{client_host(o.host if not running else srv.controller.host)}:"
                                f"{self._compat_port(srv.controller.port if running else o.port)}")
+
+    def _start_server_for_tool(self) -> bool:
+        """연동 탭 [서버 켜고 실행]: 서버 탭 설정 그대로 켠다."""
+        if not self.server.controller.is_active:
+            self.server.start_server()
+        return self.server.controller.is_active
 
     def _agent_preset(self) -> None:
         from ..core.recommender import Preset

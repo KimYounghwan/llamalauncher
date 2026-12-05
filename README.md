@@ -14,7 +14,7 @@ llama.cpp를 기본 엔진으로 사용하며 macOS와 Windows에서 동작합�
 | ▶️ 서버 | 내 모델 목록이 자동으로 모델 선택 목록에 연동(받기·삭제 즉시 반영, 엔진에 맞는 형식만), 실행 엔진(llama.cpp·Ollama·KoboldCpp·MLX-LM·uzu·vLLM) 선택, 🪄 이 컴퓨터에 맞게 자동 설정, 프리셋(빠르게·균형·긴 대화·코딩 에이전트용), 명령어 미리보기, 실시간 기록·속도·메모리 |
 | 💬 채팅 테스트 | 스트리밍 답변, 시스템 프롬프트, 생각 과정 보기, 속도 표시 |
 | 🚀 런처 | 실행 엔진 9종(uzu 포함)의 설치 상태 확인과 자동 설치·업데이트·제거 (Homebrew·winget·GitHub 배포·전용 파이썬 환경) |
-| 🔌 연동 | Claude Code·OpenCode·Codex·Continue·Cline·Copilot·Aider·Zed·JetBrains·Cursor·Open WebUI 설정 자동 생성·적용·되돌리기, 연결 테스트 |
+| 🔌 연동 | Claude Code·OpenCode·Codex·Continue·Cline·Copilot·Aider·Zed·JetBrains·Cursor·Open WebUI 설정 자동 생성·적용·되돌리기, 연결 테스트, ▶ 바로 실행(Claude Code·Codex·Aider·OpenCode는 고른 폴더에서 새 터미널로 — 그 창에만 연결 설정, 평소 설정 파일은 그대로 / Cursor·Zed·VS Code·JetBrains는 앱 열기) |
 
 처음 실행하면 **시작 마법사**가 사양 확인 → 엔진 설치 → 추천 모델 받기 → 자동 설정으로 실행 → 첫 대화까지 안내해요
 (메뉴 **도움말 → 시작 마법사**로 다시 열 수 있어요). 테마는 **보기 → 테마**에서 바꿀 수 있어요.
@@ -99,7 +99,7 @@ llamalauncher/
   app/core/downloader.py     # 다운로드 관리 (이어받기, 일시정지, SHA-256 검증, 폴더형 모델)
   app/core/model_library.py  # 내 모델 목록 (받은 모델·직접 추가·폴더·LM Studio·Ollama·HF 캐시), 삭제
   app/core/chat_client.py    # OpenAI 호환 API 스트리밍 채팅 (생각 과정 분리, 쉬운 오류 설명)
-  app/core/integrations/     # 개발 도구 연동: 템플릿 렌더링·호환성 점검(base), 병합·백업·복구(config_merge), 연결 테스트(tester)
+  app/core/integrations/     # 개발 도구 연동: 템플릿 렌더링·호환성 점검(base), 병합·백업·복구(config_merge), 연결 테스트(tester), 바로 실행(launch)
   app/core/compat_proxy.py   # Claude Code 호환 주소 (대화 중간 system 메시지 변환)
   app/core/secrets_store.py  # 허깅페이스 토큰·서버 API 키를 OS 키체인에 저장
   app/data/catalog.json      # 카테고리 정의, 검증된 제작자, 숨길 키워드 (앱 업데이트 없이 수정 가능)

@@ -48,5 +48,28 @@
     "Codex는 Responses API(/v1/responses)만 지원해요. [연결 테스트]로 서버가 지원하는지 확인하세요.",
     "적용하면 Codex의 기본 모델이 바뀌어요. 원래대로 쓰려면 [원래대로 되돌리기]를 누르세요."
   ],
-  "verified": "codex-cli 0.163.0에서 실제 동작 확인 (wire_api = responses)"
+  "verified": "codex-cli 0.163.0에서 실제 동작 확인 (wire_api = responses)",
+  "launch": {
+    "type": "terminal",
+    "command": "codex",
+    "args": [
+      "-c",
+      "model_provider=\"llamalauncher\"",
+      "-c",
+      "model_providers.llamalauncher.name=\"LlamaLauncher\"",
+      "-c",
+      "model_providers.llamalauncher.base_url=\"{API_BASE}\"",
+      "-c",
+      "model_providers.llamalauncher.wire_api=\"responses\"",
+      "-c",
+      "model_providers.llamalauncher.env_key=\"LLAMALAUNCHER_API_KEY\"",
+      "-c",
+      "model_context_window={CONTEXT_STR}",
+      "-m",
+      "{MODEL}"
+    ],
+    "env": {
+      "LLAMALAUNCHER_API_KEY": "{API_KEY_OR_DUMMY}"
+    }
+  }
 }

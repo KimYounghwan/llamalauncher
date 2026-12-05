@@ -28,5 +28,37 @@
       "{MODEL}"
     ]
   ],
-  "notes": []
+  "notes": [],
+  "launch": {
+    "type": "app",
+    "name": "JetBrains IDE",
+    "mac_apps": [
+      "IntelliJ IDEA",
+      "IntelliJ IDEA Ultimate",
+      "IntelliJ IDEA CE",
+      "PyCharm",
+      "PyCharm Professional Edition",
+      "PyCharm CE",
+      "PyCharm Community Edition",
+      "WebStorm",
+      "GoLand",
+      "CLion",
+      "Rider",
+      "PhpStorm",
+      "RubyMine",
+      "RustRover",
+      "Android Studio"
+    ],
+    "commands": [
+      "idea",
+      "pycharm",
+      "webstorm",
+      "goland",
+      "clion",
+      "rider",
+      "phpstorm",
+      "rubymine",
+      "rustrover"
+    ]
+  }
 }

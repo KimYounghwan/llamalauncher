@@ -38,5 +38,27 @@
   ],
   "notes": [
     "Copilot 플랜·VS Code 버전에 따라 이 메뉴가 없을 수 있어요. 그럴 때는 Continue나 Cline을 쓰세요."
-  ]
+  ],
+  "launch": {
+    "type": "app",
+    "name": "VS Code",
+    "mac_apps": [
+      "Visual Studio Code",
+      "Visual Studio Code - Insiders",
+      "Cursor",
+      "Windsurf",
+      "VSCodium"
+    ],
+    "commands": [
+      "code",
+      "code-insiders",
+      "cursor",
+      "windsurf",
+      "codium"
+    ],
+    "win_paths": [
+      "%LOCALAPPDATA%/Programs/Microsoft VS Code/Code.exe",
+      "%LOCALAPPDATA%/Programs/cursor/Cursor.exe"
+    ]
+  }
 }

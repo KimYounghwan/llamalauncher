@@ -44,5 +44,36 @@
   ],
   "notes": [
     "저장소 폴더에서 aider를 실행하면 바로 이 모델을 써요."
-  ]
+  ],
+  "launch": {
+    "type": "terminal",
+    "command": "aider",
+    "args": [
+      "--openai-api-base",
+      "{API_BASE}",
+      "--model",
+      "openai/{MODEL}",
+      "--model-metadata-file",
+      "{FILE:aider.model.metadata.json}"
+    ],
+    "env": {
+      "OPENAI_API_KEY": "{API_KEY_OR_DUMMY}"
+    },
+    "files": [
+      {
+        "name": "aider.model.metadata.json",
+        "template": {
+          "openai/{MODEL}": {
+            "max_tokens": "{OUTPUT}",
+            "max_input_tokens": "{CONTEXT}",
+            "max_output_tokens": "{OUTPUT}",
+            "input_cost_per_token": 0,
+            "output_cost_per_token": 0,
+            "litellm_provider": "openai",
+            "mode": "chat"
+          }
+        }
+      }
+    ]
+  }
 }

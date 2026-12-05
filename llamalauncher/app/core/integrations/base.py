@@ -23,6 +23,7 @@ DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "integration
 DUMMY_KEY = "sk-local"
 CATEGORY_LABELS = {"agent": "코딩 에이전트", "edit": "편집·채팅", "autocomplete": "자동완성", "chat": "일반 채팅"}
 _DROP = object()
+NO_ANTHROPIC_OR_RESPONSES = ("uzu",)   # 실제 확인: /v1/messages·/v1/responses 없음
 
 
 @dataclass
@@ -140,6 +141,7 @@ class Integration:
     tunnel: bool = False
     order: int = 99
     verified: str = ""               # 실제 도구로 확인한 버전
+    launch: dict = field(default_factory=dict)   # 바로 실행 (launch.py 참고)
 
     @classmethod
     def from_dict(cls, d: dict) -> "Integration":
@@ -150,7 +152,7 @@ class Integration:
                    detect_rules=d.get("detect", {}), files=d.get("files", []), steps=d.get("steps", []),
                    copy_values=d.get("copy_values", []), snippets=d.get("snippets", []), notes=d.get("notes", []),
                    env=d.get("env", {}), tunnel=d.get("tunnel", False), order=d.get("order", 99),
-                   verified=d.get("verified", ""))
+                   verified=d.get("verified", ""), launch=d.get("launch", {}))
 
     @property
     def kind(self) -> str:
@@ -250,13 +252,17 @@ class Integration:
             out.append(Check("warn", f"문맥 길이 {ctx.context:,}: 동작은 하지만 {self.recommended_context:,} 이상을 권장해요."))
         else:
             out.append(Check("ok", f"문맥 길이 {ctx.context:,} — 충분해요."))
-        if self.api == "messages":
+        if self.api in ("messages", "responses") and ctx.engine_id in NO_ANTHROPIC_OR_RESPONSES:
+            out.append(Check("error", f"{ctx.engine_name}은(는) {self.name}이(가) 쓰는 "
+                                      f"{'Anthropic API(/v1/messages)' if self.api == 'messages' else 'Responses API(/v1/responses)'}"
+                                      "를 지원하지 않아요. llama.cpp 엔진으로 바꿔 주세요."))
+        elif self.api == "messages":
             if ctx.engine_id == "llamacpp":
                 out.append(Check("ok", "llama.cpp는 Claude Code가 쓰는 Anthropic API(/v1/messages)를 지원해요."))
             else:
                 out.append(Check("warn", f"{self.name}은(는) Anthropic API(/v1/messages)가 필요해요. {ctx.engine_name}이(가) "
                                          "지원하는지 [연결 테스트]로 확인하세요. 안 되면 llama.cpp 엔진을 쓰세요."))
-        if self.api == "responses":
+        if self.api == "responses" and ctx.engine_id not in NO_ANTHROPIC_OR_RESPONSES:
             out.append(Check("warn" if ctx.engine_id != "llamacpp" else "ok",
                              "Responses API(/v1/responses)가 필요해요. " +
                              ("llama.cpp 최신 버전은 지원해요." if ctx.engine_id == "llamacpp" else "[연결 테스트]로 확인하세요.")))

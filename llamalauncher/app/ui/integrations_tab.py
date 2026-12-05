@@ -7,16 +7,18 @@ import re
 import shutil
 import sys
 import threading
+from pathlib import Path
 from typing import Callable, Optional
 
 from PySide6.QtCore import QObject, QProcess, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QFont, QGuiApplication
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+    QCheckBox, QComboBox, QDialog, QFileDialog, QDialogButtonBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
     QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSplitter, QVBoxLayout, QWidget,
 )
 
 from ..core.integrations import CATEGORY_LABELS, Context, Integration, MergeError, StateStore, Tester, load_all
+from ..core.integrations import launch as L
 from ..core.settings import config_dir
 
 MONO = QFont("Menlo" if sys.platform == "darwin" else "Consolas", 11)
@@ -81,6 +83,11 @@ class IntegrationsTab(QWidget):
         self._bridge.done.connect(self._on_test_done)
         self.tunnel: Optional[QProcess] = None
         self.tunnel_url = ""
+        self.launch_dirs: dict[str, str] = {}          # 메인 창이 settings.launch_dirs로 바꿔 끼움
+        self.save_settings: Callable[[], None] = lambda: None
+        self._pending_launch: Optional[str] = None     # 서버가 켜지면 실행할 도구 id
+        self.start_server: Callable[[], bool] = lambda: False   # 서버 켜기 (시작했으면 True)
+        self.server_active: Callable[[], bool] = lambda: False  # 서버가 켜져 있거나 켜지는 중
 
         root = QVBoxLayout(self)
         title = QLabel("🔌 개발 도구 연동")
@@ -149,6 +156,47 @@ class IntegrationsTab(QWidget):
         row.addWidget(self.models_btn)
         row.addStretch(1)
         b.addLayout(row)
+
+        # 바로 실행
+        self.launch_box = QWidget()
+        ll = QVBoxLayout(self.launch_box)
+        ll.setContentsMargins(0, 0, 0, 0)
+        ll.addWidget(self._section("바로 실행"))
+        self.launch_hint = QLabel()
+        self.launch_hint.setObjectName("hint")
+        self.launch_hint.setWordWrap(True)
+        ll.addWidget(self.launch_hint)
+        drow = QHBoxLayout()
+        self.dir_lbl = QLabel("작업 폴더")
+        self.dir_edit = QLineEdit()
+        self.dir_edit.editingFinished.connect(self._remember_dir)
+        dir_btn = QPushButton("📁 고르기")
+        dir_btn.clicked.connect(self._pick_dir)
+        self.dir_clear = QPushButton("지우기")
+        self.dir_clear.setToolTip("폴더 없이 앱만 열어요.")
+        self.dir_clear.clicked.connect(lambda: (self.dir_edit.clear(), self._remember_dir()))
+        drow.addWidget(self.dir_lbl)
+        drow.addWidget(self.dir_edit, 1)
+        drow.addWidget(dir_btn)
+        drow.addWidget(self.dir_clear)
+        ll.addLayout(drow)
+        lrow = QHBoxLayout()
+        self.launch_btn = QPushButton("▶ 바로 실행")
+        self.launch_btn.setObjectName("primary")
+        self.launch_btn.clicked.connect(self._launch)
+        self.cmd_btn = QPushButton("📋 실행 명령 복사")
+        self.cmd_btn.setToolTip("터미널에 직접 붙여 넣어 실행할 수 있는 명령을 복사해요 (API 키 포함).")
+        self.cmd_btn.clicked.connect(self._copy_command)
+        lrow.addWidget(self.launch_btn)
+        lrow.addWidget(self.cmd_btn)
+        lrow.addStretch(1)
+        ll.addLayout(lrow)
+        self.cmd_view = QPlainTextEdit()
+        self.cmd_view.setReadOnly(True)
+        self.cmd_view.setFont(MONO)
+        self.cmd_view.setMaximumHeight(130)
+        ll.addWidget(self.cmd_view)
+        b.addWidget(self.launch_box)
 
         # 파일 설정
         self.file_box = QWidget()
@@ -298,6 +346,14 @@ class IntegrationsTab(QWidget):
             f"주소 <code>{html.escape(c.api_base)}</code> · 모델 이름 <code>{html.escape(c.model)}</code> · "
             f"문맥 {c.context:,} · {key} · {tools}")
         self._render_current()
+        if self._pending_launch:
+            if c.running:
+                tool, self._pending_launch = self._pending_launch, None
+                if self.current and self.current.id == tool:
+                    self._launch()
+            elif not self.server_active():   # 켜다가 실패·중지
+                self._pending_launch = None
+                self._flash("서버가 켜지지 않아서 실행하지 않았어요. 서버 탭을 확인해 주세요.")
 
     def _on_select(self, row: int) -> None:
         self.current = self.items[row] if 0 <= row < len(self.items) else None
@@ -320,6 +376,8 @@ class IntegrationsTab(QWidget):
         checks = it.check(c)
         self.checks_lbl.setText("<br>".join(f"{ch.icon} {html.escape(ch.text)}" for ch in checks))
         self.agent_btn.setVisible(it.category == "agent" and (c.context < it.recommended_context or not c.api_key))
+
+        self._render_launch(it)
 
         self.file_box.setVisible(it.kind == "file")
         if it.kind == "file":
@@ -443,6 +501,144 @@ class IntegrationsTab(QWidget):
         QMessageBox.information(self, "되돌렸어요", "\n".join(msgs))
         self._fill_list()
         self._render_current()
+
+    # ------------------------------------------------------------------ 바로 실행
+    def _spec(self, it: Optional[Integration] = None) -> Optional[L.LaunchSpec]:
+        it = it or self.current
+        return L.LaunchSpec.from_dict(it.launch) if it else None
+
+    def _folder(self, it: Integration, spec: L.LaunchSpec) -> str:
+        saved = self.launch_dirs.get(it.id)
+        if saved is not None:
+            return saved
+        return str(Path.home()) if spec.type == "terminal" else ""
+
+    def _render_launch(self, it: Integration) -> None:
+        spec = self._spec(it)
+        self.launch_box.setVisible(spec is not None)
+        if not spec:
+            return
+        self.dir_edit.blockSignals(True)
+        self.dir_edit.setText(self._folder(it, spec))
+        self.dir_edit.blockSignals(False)
+        if spec.type == "terminal":
+            found = L.find_program(spec.command)
+            self.dir_lbl.setText("작업 폴더")
+            self.dir_edit.setPlaceholderText(str(Path.home()))
+            self.dir_clear.setVisible(False)
+            self.launch_btn.setText("▶ 터미널에서 바로 실행")
+            self.cmd_btn.setVisible(True)
+            self.cmd_view.setVisible(True)
+            self.launch_hint.setText(
+                "고른 폴더에서 새 터미널 창을 열고 지금 서버에 연결된 채로 실행해요. 연결 설정은 그 창에만 들어가고 "
+                "평소 설정 파일은 바꾸지 않아서, 다른 창의 " + it.name + "은(는) 원래대로 동작해요."
+                + ("" if found else f"\n⚠️ {spec.command} 명령을 찾지 못했어요. 먼저 설치해 주세요."))
+            self.launch_btn.setEnabled(bool(found))
+            try:
+                plan = L.terminal_plan(spec, it.name, self.ctx, Path(self._dir_value(spec)), self._files_dir(),
+                                       program=found or spec.command, write_files=False)
+                self.cmd_view.setPlainText(plan.command_line(mask=True))
+            except L.LaunchError as e:
+                self.cmd_view.setPlainText(str(e))
+        else:
+            app = L.find_app(spec)
+            label = spec.name or it.name
+            self.dir_lbl.setText("함께 열 폴더")
+            self.dir_edit.setPlaceholderText("비워 두면 앱만 열어요")
+            self.dir_clear.setVisible(True)
+            self.launch_btn.setText(f"▶ {label} 열기")
+            self.cmd_btn.setVisible(False)
+            self.cmd_view.setVisible(False)
+            hint = (f"{label}을(를) 열어요. 앱은 위의 설정을 읽어서 연결하니, 처음이라면 설정을 먼저 적용하거나 입력해 두세요."
+                    if it.kind != "file" or it.applied(self.store) else
+                    f"{label}을(를) 열어요. 아래 [설정 파일에 자동 적용]을 먼저 해 두면 바로 이 서버를 쓸 수 있어요.")
+            self.launch_hint.setText(hint + ("" if app else f"\n⚠️ {label} 앱을 찾지 못했어요. 먼저 설치해 주세요."))
+            self.launch_btn.setEnabled(bool(app))
+
+    @staticmethod
+    def _files_dir() -> Path:
+        return config_dir() / "launch"
+
+    def _dir_value(self, spec: L.LaunchSpec) -> str:
+        v = self.dir_edit.text().strip()
+        return v or (str(Path.home()) if spec.type == "terminal" else "")
+
+    def _remember_dir(self) -> None:
+        if self.current:
+            self.launch_dirs[self.current.id] = self.dir_edit.text().strip()
+            self.save_settings()
+            self._render_current()
+
+    def _pick_dir(self) -> None:
+        start = self.dir_edit.text().strip() or str(Path.home())
+        d = QFileDialog.getExistingDirectory(self, "작업 폴더 고르기", start)
+        if d:
+            self.dir_edit.setText(d)
+            self._remember_dir()
+
+    def _terminal_plan(self, spec: L.LaunchSpec) -> L.TerminalPlan:
+        return L.terminal_plan(spec, self.current.name, self.ctx, Path(self._dir_value(spec)), self._files_dir())
+
+    def _copy_command(self) -> None:
+        spec = self._spec()
+        if not spec or spec.type != "terminal":
+            return
+        try:
+            plan = self._terminal_plan(spec)
+        except L.LaunchError as e:
+            QMessageBox.warning(self, "명령을 만들 수 없어요", str(e))
+            return
+        copy_text(plan.command_line(mask=False))
+        self._flash("실행 명령을 복사했어요 (API 키 포함 — 다른 곳에 공유하지 마세요).")
+
+    def _launch(self) -> None:
+        it, spec = self.current, self._spec()
+        if not it or not spec:
+            return
+        self.refresh_context_only()
+        if spec.type == "terminal":
+            if not self.ctx.running:
+                box = QMessageBox(QMessageBox.Question, "서버가 꺼져 있어요",
+                                  f"{it.name}은(는) 실행 중인 서버에 연결해야 해요.\n서버를 먼저 켤까요? "
+                                  "켜지면 바로 이어서 실행해요.", parent=self)
+                start = box.addButton("서버 켜고 실행", QMessageBox.AcceptRole)
+                anyway = box.addButton("그냥 실행", QMessageBox.DestructiveRole)
+                box.addButton("취소", QMessageBox.RejectRole)
+                box.exec()
+                if box.clickedButton() is start:
+                    if self.start_server():
+                        self._pending_launch = it.id
+                        self._flash("서버를 켜는 중이에요. 켜지면 바로 실행해요…")
+                    else:
+                        self._flash("서버를 켜지 못했어요. 서버 탭에서 모델과 엔진을 확인해 주세요.")
+                    return
+                if box.clickedButton() is not anyway:
+                    return
+            errors = [ch for ch in it.check(self.ctx) if ch.level == "error"]
+            if errors and QMessageBox.warning(
+                    self, "호환성 문제가 있어요", "\n".join("❌ " + e.text for e in errors) + "\n\n그래도 실행할까요?",
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+                return
+            try:
+                L.launch_terminal(self._terminal_plan(spec), self._files_dir())
+            except (L.LaunchError, OSError) as e:
+                QMessageBox.warning(self, "실행하지 못했어요", str(e))
+                return
+            self._flash(f"{it.name}을(를) 새 터미널 창에서 실행했어요.")
+        else:
+            folder = self._dir_value(spec)
+            try:
+                L.launch_app(spec, it.name, Path(folder) if folder else None)
+            except (L.LaunchError, OSError) as e:
+                QMessageBox.warning(self, "열지 못했어요", str(e))
+                return
+            self._flash(f"{spec.name or it.name}을(를) 열었어요.")
+
+    def refresh_context_only(self) -> None:
+        try:
+            self.ctx = self.context_provider()
+        except Exception:  # noqa: BLE001
+            self.ctx = Context()
 
     # ------------------------------------------------------------------ 연결 테스트
     def _test(self) -> None:

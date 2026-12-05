@@ -44,5 +44,27 @@
   ],
   "notes": [
     "Ollama·LM Studio 엔진을 쓸 때는 Provider에서 Ollama / LM Studio를 직접 골라도 돼요."
-  ]
+  ],
+  "launch": {
+    "type": "app",
+    "name": "VS Code",
+    "mac_apps": [
+      "Visual Studio Code",
+      "Visual Studio Code - Insiders",
+      "Cursor",
+      "Windsurf",
+      "VSCodium"
+    ],
+    "commands": [
+      "code",
+      "code-insiders",
+      "cursor",
+      "windsurf",
+      "codium"
+    ],
+    "win_paths": [
+      "%LOCALAPPDATA%/Programs/Microsoft VS Code/Code.exe",
+      "%LOCALAPPDATA%/Programs/cursor/Cursor.exe"
+    ]
+  }
 }

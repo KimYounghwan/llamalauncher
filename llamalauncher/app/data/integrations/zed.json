@@ -55,5 +55,21 @@
   },
   "notes": [
     "API 키는 설정 파일이 아니라 Zed의 에이전트 설정 화면에 넣거나 환경 변수 LLAMALAUNCHER_API_KEY로 줘요."
-  ]
+  ],
+  "launch": {
+    "type": "app",
+    "name": "Zed",
+    "mac_apps": [
+      "Zed",
+      "Zed Preview"
+    ],
+    "commands": [
+      "zed",
+      "zeditor",
+      "zedit"
+    ],
+    "win_paths": [
+      "%LOCALAPPDATA%/Programs/Zed/Zed.exe"
+    ]
+  }
 }

@@ -37,5 +37,18 @@
   "notes": [
     "⚠️ 터널을 열면 인터넷 어디서나 이 서버에 접속할 수 있어요. 반드시 서버 탭에서 API 키를 설정하세요.",
     "Cursor의 일부 기능(탭 자동완성 등)은 자체 모델만 써요."
-  ]
+  ],
+  "launch": {
+    "type": "app",
+    "name": "Cursor",
+    "mac_apps": [
+      "Cursor"
+    ],
+    "commands": [
+      "cursor"
+    ],
+    "win_paths": [
+      "%LOCALAPPDATA%/Programs/cursor/Cursor.exe"
+    ]
+  }
 }
