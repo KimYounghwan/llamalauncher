@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# macOS 빌드: dist/LlamaLauncher-<버전>.app 과 dist/LlamaLauncher-mac-<버전>.dmg 를 만든다.
+# macOS 빌드: dist/LlamaLauncher.app 과 dist/LlamaLauncher-mac-<버전>.dmg 를 만든다.
+# 앱 이름은 버전 없이 두어, 새 버전을 응용 프로그램 폴더에 넣으면 예전 것을 덮어쓰게 한다.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -20,8 +21,7 @@ echo "▶ 빌드 결과 확인 (창을 띄웠다가 닫아요)"
 QT_QPA_PLATFORM=offscreen ./dist/LlamaLauncher.app/Contents/MacOS/LlamaLauncher --smoke-test
 
 VERSION=$(python3 -c "from llamalauncher.app import __version__; print(__version__)")
-APP="dist/LlamaLauncher-${VERSION}.app"
-mv dist/LlamaLauncher.app "$APP"
+APP="dist/LlamaLauncher.app"
 DMG="dist/LlamaLauncher-mac-${VERSION}.dmg"
 hdiutil create -volname "라마런처 ${VERSION}" -srcfolder "$APP" -ov -format UDZO "$DMG" >/dev/null
 echo "✅ 완료: $APP, $DMG"
