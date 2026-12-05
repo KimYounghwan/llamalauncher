@@ -56,8 +56,8 @@ macOS·Linux에서는 `python3`, `pip3` 명령을 써요. Windows는 `python3`�
 
 | OS | 명령 | 결과 |
 |---|---|---|
-| macOS | `./build_mac.sh` | `dist/LlamaLauncher.app`, `dist/LlamaLauncher-<버전>-mac.dmg` |
-| Windows | `build_windows.bat` | `dist\LlamaLauncher\LlamaLauncher.exe`, `dist\LlamaLauncher-<버전>-windows.zip` |
+| macOS | `./build_mac.sh` | `dist/LlamaLauncher-<버전>.app`, `dist/LlamaLauncher-mac-<버전>.dmg` |
+| Windows | `build_windows.bat` | `dist\LlamaLauncher\LlamaLauncher.exe`, `dist\LlamaLauncher-windows-<버전>.zip` |
 
 - 각 OS에서 직접 빌드해야 해요 (PyInstaller는 다른 OS용으로 빌드하지 못해요).
 - 서명하지 않은 앱이라 macOS에서는 처음 열 때 **우클릭 → 열기**, Windows에서는 SmartScreen에서 **추가 정보 → 실행**을 눌러야 할 수 있어요.

@@ -36,6 +36,13 @@
   ],
   "versions": [
     {
+      "version": "1.0.6",
+      "date": "2026-12-05",
+      "changes": [
+        "빌드한 파일 이름 끝에 버전 번호를 붙임: LlamaLauncher-1.0.6.app, LlamaLauncher-mac-1.0.6.dmg, LlamaLauncher-windows-1.0.6.zip"
+      ]
+    },
+    {
       "version": "1.0.5",
       "date": "2026-12-05",
       "changes": [

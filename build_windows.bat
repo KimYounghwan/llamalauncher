@@ -1,5 +1,5 @@
 @echo off
-rem Windows 빌드: dist\LlamaLauncher\LlamaLauncher.exe 와 dist\LlamaLauncher-<버전>-windows.zip 을 만든다.
+rem Windows 빌드: dist\LlamaLauncher\LlamaLauncher.exe 와 dist\LlamaLauncher-windows-<버전>.zip 을 만든다.
 setlocal
 cd /d "%~dp0"
 
@@ -22,8 +22,8 @@ dist\LlamaLauncher\LlamaLauncher.exe --smoke-test
 set QT_QPA_PLATFORM=
 
 for /f %%v in ('python -c "from llamalauncher.app import __version__; print(__version__)"') do set VERSION=%%v
-powershell -NoProfile -Command "Compress-Archive -Path dist\LlamaLauncher -DestinationPath dist\LlamaLauncher-%VERSION%-windows.zip -Force" || goto :error
-echo 완료: dist\LlamaLauncher\LlamaLauncher.exe, dist\LlamaLauncher-%VERSION%-windows.zip
+powershell -NoProfile -Command "Compress-Archive -Path dist\LlamaLauncher -DestinationPath dist\LlamaLauncher-windows-%VERSION%.zip -Force" || goto :error
+echo 완료: dist\LlamaLauncher\LlamaLauncher.exe, dist\LlamaLauncher-windows-%VERSION%.zip
 exit /b 0
 
 :error
