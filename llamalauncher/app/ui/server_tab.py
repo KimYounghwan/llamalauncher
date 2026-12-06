@@ -119,8 +119,10 @@ class ServerTab(QWidget):
         self._load_options(saved)
         self._refresh_model_combo()
         self.detect_launcher()
-        if settings.last_model and Path(settings.last_model).exists():
-            self._select_model(settings.last_model, auto_configure=not settings.server_options)
+        # 지금 엔진이 실행할 수 있는 형식 중 가장 최근 모델을 조용히 고른다 (형식이 안 맞으면 안내 창 없이 비워 둠)
+        start = next((p for p in [settings.last_model, *settings.recent_models] if p and self._fits_engine(p)), None)
+        if start:
+            self._select_model(start, auto_configure=not settings.server_options)
         self._on_state(ServerState.STOPPED)
         QTimer.singleShot(500, self._check_orphan)
 
@@ -535,7 +537,8 @@ class ServerTab(QWidget):
 
     def _command_text(self, mask: bool) -> str:
         o = self.current_options()
-        model = self.model_path or ("<모델 폴더>" if self.launcher.model_is_dir else "<모델 파일>")
+        model = self.model_path or ("<모델 폴더>" if self.launcher.model_is_dir else
+                                    "<Strata 실행 설정>" if self.launcher.model_is_config else "<모델 파일>")
         st = self.launcher_status
         if not st or not st.installed:
             st = LauncherStatus(installed=False, path=Path(self.launcher.id), capabilities=set())
@@ -574,17 +577,35 @@ class ServerTab(QWidget):
         self.engine_combo.setCurrentIndex(self.engine_combo.findData(launcher_id))
         if self.port.value() == old.default_port:
             self.port.setValue(self.launcher.default_port)
-        # 모델 형식이 맞지 않으면 선택을 비운다 (GGUF 파일 ↔ 폴더)
-        if self.launcher.model_is_dir and self.model_info:
+        # 모델 형식이 맞지 않으면 선택을 비운다 (GGUF 파일 ↔ 폴더 ↔ Strata 실행 설정)
+        if self._slot_model and self.model_info:
             self.model_info = None
-        elif not self.launcher.model_is_dir and self.model_dir:
+        if self.model_dir and (not self._slot_model or old.model_is_dir != self.launcher.model_is_dir
+                               or old.model_is_config != self.launcher.model_is_config):
             self.model_dir = None
         self.launcher_status = None
         self.detect_launcher()
 
+    def _fits_engine(self, path: str) -> bool:
+        """이 경로를 지금 엔진으로 실행할 수 있는 형식인지 (안내 창 없이 확인)."""
+        from ..core.model_library import is_strata_config
+        p = Path(path)
+        if not p.exists():
+            return False
+        if self.launcher.model_is_config:
+            return is_strata_config(p)
+        if self.launcher.model_is_dir:
+            return p.is_dir()
+        return p.is_file() and not is_strata_config(p)
+
+    @property
+    def _slot_model(self) -> bool:
+        """모델을 GGUF 정보 없이 경로로만 기억하는 엔진 (폴더 모델, Strata 실행 설정)."""
+        return self.launcher.model_is_dir or self.launcher.model_is_config
+
     @property
     def model_path(self) -> Optional[str]:
-        if self.launcher.model_is_dir:
+        if self._slot_model:
             return self.model_dir
         return str(self.model_info.path) if self.model_info else None
 
@@ -621,6 +642,14 @@ class ServerTab(QWidget):
             self.detect_launcher()
 
     def _pick_model(self) -> None:
+        if self.launcher.model_is_config:
+            from ..core.model_library import strata_install_dirs
+            dirs = strata_install_dirs()
+            path, _ = QFileDialog.getOpenFileName(self, "Strata 실행 설정 선택 (strata-*.json)",
+                                                  str(dirs[0]) if dirs else str(Path.home()), "Strata 실행 설정 (strata-*.json)")
+            if path:
+                self._select_model(path)
+            return
         if self.launcher.model_is_dir:
             d = QFileDialog.getExistingDirectory(self, f"{self.launcher.name} 모델 폴더 선택 (config.json이 있는 폴더)",
                                                  self.settings.models_dir)
@@ -665,7 +694,7 @@ class ServerTab(QWidget):
     def combo_entries(self) -> list[tuple[str, str, str]]:
         """서버 탭 모델 목록: (구역, 경로, 표시 글자). 최근 사용한 모델 → 내 모델 탭의 나머지 모델 순.
         지금 엔진이 실행할 수 없는 형식(GGUF ↔ MLX 폴더 등)은 뺀다."""
-        from ..core.model_library import Source, engine_accepts
+        from ..core.model_library import Source, engine_accepts, is_strata_config
         formats = self.launcher.formats
         want_dir = self.launcher.model_is_dir
         lib_models = {str(m.path): m for m in self.library()}
@@ -688,7 +717,12 @@ class ServerTab(QWidget):
 
         for p in self.settings.recent_models:
             m = lib_models.get(p)
-            ok = engine_accepts(formats, m) if m else (Path(p).exists() and Path(p).is_dir() == want_dir)
+            if m:
+                ok = engine_accepts(formats, m)
+            elif self.launcher.model_is_config:
+                ok = is_strata_config(Path(p))
+            else:
+                ok = Path(p).exists() and Path(p).is_dir() == want_dir and not is_strata_config(Path(p))
             if ok and p not in seen:
                 out.append(("recent", p, label(p)))
                 seen.add(p)
@@ -712,8 +746,10 @@ class ServerTab(QWidget):
         if entries:
             self.model_combo.setPlaceholderText("모델을 골라 주세요")
         else:
-            self.model_combo.setPlaceholderText("모델 폴더를 선택해 주세요" if want_dir else
-                                                "모델이 없어요 — [🔍 모델 찾기]에서 받거나 파일을 선택해 주세요")
+            self.model_combo.setPlaceholderText(
+                "준비된 Strata 모델이 없어요 — Strata 앱이나 'strata launch'로 모델을 먼저 준비해 주세요"
+                if self.launcher.model_is_config else "모델 폴더를 선택해 주세요" if want_dir else
+                "모델이 없어요 — [🔍 모델 찾기]에서 받거나 파일을 선택해 주세요")
         section = None
         for sec, p, text in entries:
             if sec != section:
@@ -729,6 +765,23 @@ class ServerTab(QWidget):
 
     def _select_model(self, path: Optional[str], auto_configure: bool = True) -> None:
         if not path:
+            return
+        from ..core.model_library import is_strata_config
+        if self.launcher.model_is_config or is_strata_config(Path(path)):
+            if not self.launcher.model_is_config:
+                QMessageBox.information(self, "형식이 맞지 않아요", "Strata 실행 설정은 실행 엔진을 Strata로 골라야 실행돼요.")
+                return
+            if not is_strata_config(Path(path)):
+                QMessageBox.information(self, "Strata 실행 설정이 아니에요",
+                                        "Strata는 모델 파일 대신 실행 설정(strata-*.json)을 골라요. "
+                                        "Strata 앱이나 'strata launch'로 모델을 준비하면 [내 모델]에 나타나요.")
+                return
+            self.model_dir = str(Path(path))
+            self.settings.add_recent_model(self.model_dir)
+            self.save_settings()
+            self._refresh_model_combo()
+            self._on_option_changed()
+            self._on_state(self.controller.state)
             return
         if Path(path).is_dir():
             if not self.launcher.model_is_dir:
@@ -771,6 +824,13 @@ class ServerTab(QWidget):
 
     def _update_fit_label(self) -> None:
         i = self.model_info
+        if self.launcher.model_is_config:
+            if not self.model_dir:
+                self.model_lbl.setText("선택한 Strata 모델이 없어요. Strata 앱이나 'strata launch'로 모델을 준비하면 위 목록에 나타나요.")
+                return
+            self.model_lbl.setText(f"<b>{html.escape(self.name_for(self.model_dir))}</b> · 🧱 Strata 실행 설정"
+                                   f"<br><span style='color:gray'>{html.escape(self.model_dir)}</span>")
+            return
         if self.launcher.model_is_dir:
             if not self.model_dir:
                 self.model_lbl.setText(self._empty_hint("모델 폴더"))

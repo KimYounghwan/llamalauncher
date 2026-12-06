@@ -19,7 +19,7 @@
     ],
     [
       "▶️ 서버",
-      "llama.cpp·Ollama·KoboldCpp·MLX-LM·uzu·vLLM으로 실행, 🪄 이 컴퓨터에 맞게 자동 설정, 프리셋"
+      "llama.cpp·Ollama·KoboldCpp·MLX-LM·uzu·Strata·vLLM으로 실행, 🪄 이 컴퓨터에 맞게 자동 설정, 프리셋"
     ],
     [
       "💬 채팅 테스트",
@@ -27,7 +27,7 @@
     ],
     [
       "🚀 런처",
-      "실행 엔진 9종 감지와 자동 설치·업데이트·제거"
+      "실행 엔진 10종 감지와 자동 설치·업데이트·제거"
     ],
     [
       "🔌 연동",
@@ -35,6 +35,18 @@
     ]
   ],
   "versions": [
+    {
+      "version": "1.0.9",
+      "date": "2026-12-06",
+      "changes": [
+        "새 실행 엔진: Strata — 큰 MoE 모델(Qwen4-35B-A3B·Qwen3.8-Flash-Next 등)을 일반 PC·Apple Silicon Mac에서 돌리는 엔진",
+        "런처 탭에서 Strata 설치(공식 설치 스크립트로 터미널 도구만, 모델은 받지 않음)·업데이트(strata update)·제거, 데스크톱 앱 다운로드 페이지",
+        "Strata 앱이나 'strata launch'로 준비한 모델(strata-*.json 실행 설정)이 [내 모델]·[서버] 목록에 🧱 Strata로 자동 표시",
+        "서버 탭에서 Strata로 실행: strata serve(포그라운드)로 켜고 끄며, API 키도 넘겨요",
+        "연동 탭: Strata는 Claude Code가 쓰는 Anthropic API를 지원한다고 표시",
+        "고침: 실행 엔진과 마지막 모델 형식이 다르면(예: uzu인데 GGUF) 앱을 켤 때 안내 창이 떠서 멈춰 있던 문제 — 이제 엔진에 맞는 최근 모델을 조용히 골라요"
+      ]
+    },
     {
       "version": "1.0.8",
       "date": "2026-12-05",

@@ -6,6 +6,7 @@ from .base import Launcher, LauncherStatus
 from .llamacpp import LlamaCppLauncher
 from .ollama import OllamaLauncher
 from .uzu import UzuLauncher
+from .strata import StrataLauncher
 from .others import (
     JanLauncher, KoboldCppLauncher, LMStudioLauncher, MlxLauncher, TextGenWebUILauncher, VllmLauncher,
 )
@@ -14,6 +15,7 @@ FORMAT_LABELS = {
     "gguf": "GGUF",
     "mlx": "MLX (Apple Silicon)",
     "uzu": "uzu (Mirai, Apple Silicon)",
+    "strata": "Strata 실행 설정",
     "safetensors": "safetensors (vLLM)",
     "ollama": "Ollama 라이브러리",
 }
@@ -21,7 +23,7 @@ FORMAT_LABELS = {
 
 def all_launchers() -> list[Launcher]:
     return [LlamaCppLauncher(), OllamaLauncher(), LMStudioLauncher(), KoboldCppLauncher(), MlxLauncher(),
-            UzuLauncher(), VllmLauncher(), JanLauncher(), TextGenWebUILauncher()]
+            UzuLauncher(), StrataLauncher(), VllmLauncher(), JanLauncher(), TextGenWebUILauncher()]
 
 
 def by_id(launcher_id: str) -> Launcher:

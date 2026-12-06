@@ -289,7 +289,7 @@ class ModelsTab(QWidget):
                 fit_item.setToolTip(fit.reason)
             src_item = _SortItem(lib.Source.LABELS.get(m.source, m.source))
             src_item.setData(Qt.UserRole, m.source)
-            qtext = (m.quant or "—") + {"mlx": " · MLX", "safetensors": " · safetensors", "uzu": " · uzu"}.get(m.fmt, "")
+            qtext = (m.quant or "—") + {"mlx": " · MLX", "safetensors": " · safetensors", "uzu": " · uzu", "strata": " · Strata"}.get(m.fmt, "")
             for c, it in enumerate([name_item, QTableWidgetItem(qtext), size_item, src_item,
                                     date_item, fit_item]):
                 self.table.setItem(r, c, it)
@@ -388,6 +388,10 @@ class ModelsTab(QWidget):
             params = info.size_label or (f"{info.n_params / 1e9:.1f}B" if info.n_params else "")
             if params:
                 kv.append(("크기(파라미터)", e(params)))
+        if m.fmt == "strata":
+            kv.append(("형식", "Strata 실행 설정 (Strata 엔진으로 실행)"))
+            kv.append(("설정 파일", e(str(m.path))))
+            kv.append(("관리", "모델 파일은 Strata가 관리해요. 지우려면 Strata 앱이나 strata 명령을 쓰세요."))
         if m.is_dir:
             kv.append(("형식", {"mlx": "MLX (Apple Silicon 전용, MLX-LM으로 실행)",
                                "uzu": "uzu / Mirai (Apple Silicon 전용, uzu로 실행)"}.get(m.fmt, "safetensors (vLLM으로 실행)")))

@@ -33,10 +33,11 @@ class Source:
     OLLAMA = "ollama"
     HFCACHE = "hfcache"
     MIRAI = "mirai"         # uzu(mirai)가 받아 둔 모델 (~/.cache/mirai/models)
+    STRATA = "strata"       # Strata가 준비해 둔 모델의 실행 설정 (strata-*.json)
 
     LABELS = {DOWNLOAD: "⬇️ 받은 모델", ADDED: "📄 직접 추가", FOLDER: "📁 폴더",
               LMSTUDIO: "🧪 LM Studio", OLLAMA: "🦙 Ollama", HFCACHE: "🤗 HF 캐시",
-              MIRAI: "🌀 uzu"}
+              MIRAI: "🌀 uzu", STRATA: "🧱 Strata"}
 
 
 @dataclass
@@ -51,7 +52,7 @@ class LocalModel:
     mmproj: Optional[Path] = None
     info: Optional[gguf.GGUFInfo] = None
     error: str = ""
-    fmt: str = "gguf"       # gguf | mlx | safetensors (뒤의 둘은 폴더)
+    fmt: str = "gguf"       # gguf | mlx | safetensors | uzu (폴더) | strata (실행 설정 파일)
     dir_meta: dict = field(default_factory=dict)   # 폴더형 모델의 config.json 요약
     manifest: Optional[Path] = None   # Ollama 모델의 매니페스트 파일
 
@@ -74,7 +75,7 @@ class LocalModel:
 
     @property
     def is_dir(self) -> bool:
-        return self.fmt != "gguf"
+        return self.fmt not in ("gguf", "strata")
 
     @property
     def deletable(self) -> bool:
@@ -85,6 +86,8 @@ class LocalModel:
             return hf_cache_repo(self.path) is not None
         if self.source == Source.MIRAI:
             return mirai_model_root(self.path) is not None
+        if self.source == Source.STRATA:
+            return False   # 모델 파일은 Strata가 관리 (Strata 앱이나 strata 명령으로 지운다)
         return True
 
 
@@ -158,6 +161,84 @@ def mirai_label(name: str) -> tuple[str, str]:
     if not m:
         return name, ""
     return m.group(1), f"Mirai-{m.group(2).upper()} {m.group(3)}bit"
+
+
+# ---------------------------------------------------------------- Strata
+def _read_json(p: Path) -> dict:
+    try:
+        d = json.loads(Path(p).read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return {}
+
+
+def strata_install_dirs(home: Optional[Path] = None, environ: Optional[dict] = None) -> list[Path]:
+    """Strata(앱·터미널)가 모델 실행 설정(strata-*.json)을 두는 설치 폴더.
+    Strata의 discovery.py와 같은 규칙: 앱 설치 폴더 + 설정 파일에 기억된 설치 폴더."""
+    env = (os.environ if home is None else {}) if environ is None else environ   # 홈을 정해 주면(테스트) 환경 변수는 무시
+    home = home or _home()
+    cands: list[Path] = []
+    settings: list[Path] = []
+    if sys.platform == "win32":
+        local = Path(env.get("LOCALAPPDATA") or home / "AppData" / "Local")
+        cands.append(local / "Strata" / "install")
+        settings += [Path(env.get("APPDATA") or home / "AppData" / "Roaming") / "Strata" / "settings.json",
+                     local / "Strata" / "app-settings.json"]
+    else:
+        base = Path(env.get("XDG_DATA_HOME") or home / ".local" / "share") / "strata"
+        cands.append(base / "install")
+        settings += [Path(env.get("XDG_CONFIG_HOME") or home / ".config") / "strata" / "settings.json",
+                     base / "app-settings.json"]
+    for sf in settings:
+        items = _read_json(sf).get("installs")
+        for raw in (items if isinstance(items, list) else [])[:20]:
+            if isinstance(raw, str) and raw and Path(raw).expanduser().is_absolute():
+                cands.append(Path(raw).expanduser())
+    out: list[Path] = []
+    for d in cands:
+        if d not in out and d.is_dir():
+            out.append(d)
+    return out
+
+
+def is_strata_config(p: Path) -> bool:
+    p = Path(p)
+    if not (p.is_file() and p.name.startswith("strata-") and p.suffix == ".json"):
+        return False
+    d = _read_json(p)
+    return bool(d.get("exe") or d.get("model_name"))
+
+
+def strata_configs(home: Optional[Path] = None, environ: Optional[dict] = None) -> list[Path]:
+    out = []
+    for d in strata_install_dirs(home, environ):
+        try:
+            out += [p for p in sorted(d.glob("strata-*.json")) if is_strata_config(p)]
+        except OSError:
+            pass
+    return out
+
+
+def _load_strata_info(m: LocalModel) -> LocalModel:
+    cfg = _read_json(m.path)
+    if not cfg:
+        m.error = "Strata 실행 설정을 읽을 수 없어요."
+        return m
+    name = str(cfg.get("model_name") or m.path.stem.removeprefix("strata-"))
+    m.name = m.name or name
+    m.quant = m.quant or quant_from_name(name) or m.path.stem.removeprefix("strata-")
+    m.dir_meta = {"model_type": "strata", "engine": str(cfg.get("exe") or ""), "port": cfg.get("port")}
+    size = 0
+    for a in [*(cfg.get("args") or []), cfg.get("tokenizer") or ""]:
+        if isinstance(a, str) and os.path.isabs(a):
+            try:
+                pa = Path(a)
+                if pa.is_file() and pa.suffix.lower() in (".gguf", ".strata", ".bin", ".safetensors"):
+                    size += pa.stat().st_size
+            except OSError:
+                pass
+    m.size = size
+    return m
 
 
 def dir_format(d: Path, config: Optional[dict] = None) -> str:
@@ -354,6 +435,8 @@ def load_info(m: LocalModel) -> LocalModel:
     """GGUF 헤더(또는 폴더 모델의 config.json)를 읽어 정보를 채운다 (실패하면 m.error)."""
     if m.path.is_dir():
         return _load_dir_info(m)
+    if m.fmt == "strata":
+        return _load_strata_info(m)
     try:
         m.info = gguf.inspect(m.path)
         m.size = m.info.file_size
@@ -509,6 +592,10 @@ def collect(src: LibrarySources, read_headers: bool = True) -> list[LocalModel]:
         for d in mirai_dirs(src.home):
             for md in scan_model_dirs(d, max_depth=4):
                 add(_file_model(md, Source.MIRAI))
+        for cfg in strata_configs(src.home):
+            m = _file_model(cfg, Source.STRATA)
+            m.fmt, m.quant = "strata", ""
+            add(m)
 
     out = list(models.values())
     if read_headers:

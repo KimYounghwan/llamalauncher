@@ -353,8 +353,15 @@ class MainWindow(QMainWindow):
             self.server.controller.stop()
         # 모델 형식에 맞는 엔진으로 바꾼다
         from ..core.launchers import by_id
-        from ..core.model_library import dir_format
-        if Path(path).is_dir():
+        from ..core.model_library import dir_format, is_strata_config
+        if is_strata_config(Path(path)):
+            ok, why = by_id("strata").availability(self.dashboard.system)
+            if not ok:
+                QMessageBox.information(self, "이 컴퓨터에서 실행할 수 없어요", f"Strata: {why}")
+                return
+            if self.server.launcher.id != "strata":
+                self.server.set_engine("strata")
+        elif Path(path).is_dir():
             want = {"mlx": "mlx", "uzu": "uzu"}.get(dir_format(Path(path)), "vllm")
             ok, why = by_id(want).availability(self.dashboard.system)
             if not ok:
@@ -362,7 +369,7 @@ class MainWindow(QMainWindow):
                 return
             if self.server.launcher.id != want:
                 self.server.set_engine(want)
-        elif self.server.launcher.model_is_dir:
+        elif self.server.launcher.model_is_dir or self.server.launcher.model_is_config:
             self.server.set_engine("llamacpp")
         self.server.select_model_path(path, mmproj)
         self.tabs.setCurrentIndex(self.server_index)

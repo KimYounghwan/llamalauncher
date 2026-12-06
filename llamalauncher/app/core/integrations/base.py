@@ -23,7 +23,8 @@ DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "integration
 DUMMY_KEY = "sk-local"
 CATEGORY_LABELS = {"agent": "코딩 에이전트", "edit": "편집·채팅", "autocomplete": "자동완성", "chat": "일반 채팅"}
 _DROP = object()
-NO_ANTHROPIC_OR_RESPONSES = ("uzu",)   # 실제 확인: /v1/messages·/v1/responses 없음
+NO_ANTHROPIC_OR_RESPONSES = ("uzu",)
+ANTHROPIC_OK = ("llamacpp", "strata")   # /v1/messages를 직접 지원 (Strata는 공식 문서 기준)   # 실제 확인: /v1/messages·/v1/responses 없음
 
 
 @dataclass
@@ -257,8 +258,8 @@ class Integration:
                                       f"{'Anthropic API(/v1/messages)' if self.api == 'messages' else 'Responses API(/v1/responses)'}"
                                       "를 지원하지 않아요. llama.cpp 엔진으로 바꿔 주세요."))
         elif self.api == "messages":
-            if ctx.engine_id == "llamacpp":
-                out.append(Check("ok", "llama.cpp는 Claude Code가 쓰는 Anthropic API(/v1/messages)를 지원해요."))
+            if ctx.engine_id in ANTHROPIC_OK:
+                out.append(Check("ok", f"{ctx.engine_name}은(는) Claude Code가 쓰는 Anthropic API(/v1/messages)를 지원해요."))
             else:
                 out.append(Check("warn", f"{self.name}은(는) Anthropic API(/v1/messages)가 필요해요. {ctx.engine_name}이(가) "
                                          "지원하는지 [연결 테스트]로 확인하세요. 안 되면 llama.cpp 엔진을 쓰세요."))
