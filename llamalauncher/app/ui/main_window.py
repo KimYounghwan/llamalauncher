@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Optional
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QActionGroup, QDesktopServices
 from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QMessageBox, QTabWidget
 
@@ -102,6 +103,9 @@ class MainWindow(QMainWindow):
         self.models.models_changed.connect(self.server.refresh_model_names)
         self.chat.go_to_server.connect(lambda: self.tabs.setCurrentIndex(self.server_index))
         self.browse.download_requested.connect(self._on_download_requested)
+        self.browse.run_requested.connect(self._run_and_start)
+        self.browse.local_path_for = self._local_path_for
+        self.downloads.auto_run.connect(self._run_and_start)
         self.browse.uzu_pull_requested.connect(self._uzu_pull)
         self.downloads.run_model.connect(self._run_model)
         self.downloads.active_count_changed.connect(self._on_downloads_count)
@@ -219,7 +223,7 @@ class MainWindow(QMainWindow):
                 return
         if model.is_embedding:
             QMessageBox.information(self, "임베딩 모델", "이 모델은 문서 검색(RAG)용 임베딩 모델이라 대화에는 쓸 수 없어요.")
-        if self.downloads.enqueue(model, quant, mmproj):
+        if self.downloads.enqueue(model, quant, mmproj, run_after=self.browse.run_after_cb.isChecked()):
             self.statusBar().showMessage(f"⬇️ {model.name} {quant.quant} 다운로드를 시작했어요. [다운로드] 탭에서 진행 상황을 볼 수 있어요.", 6000)
 
     def _on_downloads_count(self, n: int) -> None:
@@ -347,6 +351,41 @@ class MainWindow(QMainWindow):
         launcher = by_id("uzu")
         self.tabs.setCurrentIndex(self.launchers_index)
         self.launchers.run_plan(launcher, launcher.pull_plan(st, repo), "받기")
+
+    def _local_path_for(self, repo: str, q) -> Optional[str]:
+        """모델 찾기에서 고른 파일을 이미 받아 두었으면 그 경로."""
+        first = Path(q.paths[0]).name if q.paths else ""
+        for m in self.models.models:
+            if not m.path.exists() or m.error:
+                continue
+            if q.kind == "gguf":
+                if m.fmt == "gguf" and m.path.name == first and (not m.repo or m.repo == repo):
+                    return str(m.path)
+            elif m.is_dir and m.repo == repo and m.fmt == q.kind:
+                return str(m.path)
+        return None
+
+    def _run_and_start(self, path: str) -> None:
+        """모델을 서버 탭에 고르고 서버까지 켠다 (엔진 확인이 끝날 때까지 잠깐 기다림)."""
+        self._run_model(path)
+        srv = self.server
+        if srv.model_path != str(Path(path)) or srv.controller.is_active:
+            return
+        tries = {"n": 0}
+
+        def attempt():
+            if srv.controller.is_active or srv.model_path != str(Path(path)):
+                return
+            st = srv.launcher_status
+            if st is None and tries["n"] < 40:
+                tries["n"] += 1
+                QTimer.singleShot(250, attempt)
+                return
+            if st and st.installed:
+                srv.start_server()
+            else:
+                self.statusBar().showMessage(f"{srv.launcher.name}이(가) 설치되어 있지 않아 서버를 켜지 못했어요. [런처] 탭에서 설치해 주세요.", 8000)
+        QTimer.singleShot(0, attempt)
 
     def _run_model(self, path: str, mmproj=None) -> None:
         if self.server.controller.is_active and self.server.running.get("model_path") != path:

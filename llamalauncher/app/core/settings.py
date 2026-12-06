@@ -40,6 +40,8 @@ class Settings:
     max_downloads: int = 2
     server_engine: str = "llamacpp"
     hf_format: str = "gguf"           # 모델 찾기에서 검색할 형식
+    hf_translate: bool = True         # 모델 설명을 한국어로 번역해서 보여 주기
+    hf_run_after: bool = True         # [받기] 후 다 받으면 바로 서버 실행
     compat_proxy_offset: int = 1000   # Claude Code 호환 주소 = 서버 포트 + 이 값   # 서버 탭에서 쓰는 실행 엔진 (런처 id)
     # 내 모델
     added_models: list[str] = field(default_factory=list)     # [파일 직접 선택]으로 추가한 파일

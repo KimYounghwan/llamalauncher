@@ -162,6 +162,10 @@ class HFModel:
         if isinstance(base, list):
             base = base[0] if base else ""
         template = g.get("chat_template") or ""
+        st_total = (d.get("safetensors") or {}).get("total") if isinstance(d.get("safetensors"), dict) else None
+        if not (isinstance(g.get("total"), (int, float)) and g["total"] > 0) and isinstance(st_total, (int, float)) \
+                and st_total > 0:
+            g = {**g, "total": st_total}
         return cls(
             id=d.get("id") or d.get("modelId", ""),
             downloads=int(d.get("downloads") or 0),
@@ -177,6 +181,58 @@ class HFModel:
             license=str(lic or ""),
             base_model=str(base),
         )
+
+
+# ---------------------------------------------------------------- 직접 입력
+_REF_URL = re.compile(r"^(?:https?://)?(?:www\.)?(?:huggingface\.co|hf\.co)/", re.I)
+_REPO_RE = re.compile(r"^[A-Za-z0-9][\w.\-]*/[\w.\-]+$")
+
+
+def parse_repo_ref(text: str) -> tuple[str, str]:
+    """사용자가 넣은 모델 정보 → (저장소 ID, 파일/양자화 힌트).
+
+    'AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF', 'https://huggingface.co/<저장소>[/blob/main/<파일>]',
+    'hf.co/<저장소>:Q4_K_M' (Ollama 형식) 모두 받는다. 알아볼 수 없으면 ValueError.
+    """
+    t = (text or "").strip().strip("\"'<>").rstrip("/")
+    t = _REF_URL.sub("", t)
+    t = t.split("?", 1)[0].split("#", 1)[0]
+    hint = ""
+    parts = t.split("/")
+    if len(parts) >= 2 and parts[0] in ("models",):
+        parts = parts[1:]
+    if len(parts) > 2:
+        # <저장소>/blob|resolve|tree/<리비전>/<경로>
+        rest = parts[2:]
+        if rest and rest[0] in ("blob", "resolve", "tree") and len(rest) >= 3:
+            hint = "/".join(rest[2:])
+        parts = parts[:2]
+    repo = "/".join(parts)
+    if ":" in repo:
+        repo, hint = repo.split(":", 1)
+    if not _REPO_RE.match(repo):
+        raise ValueError("허깅페이스 모델은 '제작자/모델이름' 형식으로 넣어 주세요. 예: AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF")
+    return repo, hint
+
+
+def detect_format(m: HFModel) -> str:
+    """저장소의 모델 형식: gguf | mlx | uzu | safetensors."""
+    tags = {t.lower() for t in m.tags}
+    if m.author.lower() == UZU_AUTHOR:
+        return "uzu"
+    if "gguf" in tags or m.architecture or m.id.lower().endswith("gguf"):
+        return "gguf"
+    if "mlx" in tags or "mlx" in m.id.lower():
+        return "mlx"
+    return "safetensors"
+
+
+def hint_matches(q: "QuantFile", hint: str) -> bool:
+    """입력에 들어 있던 파일 이름·양자화(예: Q4_K_M)가 이 파일과 맞는지."""
+    if not hint:
+        return False
+    h = hint.lower()
+    return any(Path(p).name.lower() == Path(h).name or p.lower() == h for p in q.paths) or q.quant.lower() == h
 
 
 # ---------------------------------------------------------------- 파일 목록 분석
@@ -238,7 +294,7 @@ def parse_tree(repo: str, entries: list[dict]) -> RepoFiles:
             mmproj.append(QuantFile(_quant_of(path), [path], size, [sha], [size]))
             continue
         # imatrix, 추측 디코딩용 보조(초안) 모델(mtp-, dflash-, eagle-, draft)은 일반 사용자가 받을 파일이 아니다
-        if "imatrix" in low or low.startswith(("mtp-", "dflash-", "eagle-", "eagle3-", "draft-")) or \
+        if "imatrix" in low or "lora" in low or low.startswith(("mtp-", "dflash-", "eagle-", "eagle3-", "draft-")) or \
                 "-draft" in low or re.search(r"(^|/)(mtp|dflash|draft|eagle3?)/", path.lower()):
             other.append(path)
             continue
@@ -376,6 +432,7 @@ def model_fit(model: HFModel, system: Optional[SystemInfo], fmt: str = "gguf") -
 # ---------------------------------------------------------------- 클라이언트
 class HFClient:
     EXPAND = ["downloads", "likes", "lastModified", "pipeline_tag", "tags", "gguf", "gated", "cardData"]
+    INFO_EXPAND = EXPAND + ["safetensors"]
 
     def __init__(self, token: Optional[str] = None, cache_dir: Optional[Path] = None,
                  session: Optional[requests.Session] = None, catalog: Optional[Catalog] = None):
@@ -499,6 +556,13 @@ class HFClient:
         return out[:limit]
 
     # ---- 상세
+    def model_info(self, repo: str, use_cache: bool = True) -> HFModel:
+        """저장소 하나의 정보 (직접 입력용)."""
+        d = self.get_json(f"/api/models/{repo}", [("expand[]", e) for e in self.INFO_EXPAND], use_cache=use_cache)
+        if not isinstance(d, dict) or not (d.get("id") or d.get("modelId")):
+            raise HFError("모델 정보를 읽지 못했어요.")
+        return HFModel.from_api(d)
+
     def list_files(self, repo: str, use_cache: bool = True, fmt: str = "gguf") -> RepoFiles:
         data = self.get_json(f"/api/models/{repo}/tree/main", [("recursive", "true")], use_cache=use_cache)
         entries = data if isinstance(data, list) else []

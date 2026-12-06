@@ -28,6 +28,7 @@ class _Bridge(QObject):
 
 class DownloadsTab(QWidget):
     run_model = Signal(str)            # 완료된 모델 경로 → 서버 탭
+    auto_run = Signal(str)             # '다 받으면 바로 실행'으로 받은 모델이 끝났을 때 → 서버 시작
     active_count_changed = Signal(int)
     token_changed = Signal(object)     # 새 토큰 (없으면 None)
 
@@ -43,6 +44,7 @@ class DownloadsTab(QWidget):
         )
         self._rows: dict[str, int] = {}
         self._dirty: set[str] = set()
+        self._auto_run_ids: set[str] = set()
         self._refresh_timer = QTimer(self)
         self._refresh_timer.timeout.connect(self._flush)
         self._refresh_timer.start(250)  # 진행률 갱신을 묶어서 처리 (화면 깜빡임 방지)
@@ -107,7 +109,8 @@ class DownloadsTab(QWidget):
         self._flush_all()
 
     # ------------------------------------------------------------------ 외부에서 호출
-    def enqueue(self, model: HFModel, quant: QuantFile, mmproj: Optional[QuantFile]) -> Optional[DownloadItem]:
+    def enqueue(self, model: HFModel, quant: QuantFile, mmproj: Optional[QuantFile],
+                run_after: bool = False) -> Optional[DownloadItem]:
         keep = quant.kind != "gguf"
         files = [FileSpec(p, s, h, keep_path=keep)
                  for p, s, h in zip(quant.paths, quant.sizes or [quant.size], quant.sha256 or [None] * len(quant.paths))]
@@ -125,6 +128,8 @@ class DownloadsTab(QWidget):
             return None
         self._ensure_row(item)
         self._dirty.add(item.id)
+        if run_after:
+            self._auto_run_ids.add(item.id)
         return item
 
     def shutdown(self) -> None:
@@ -175,6 +180,10 @@ class DownloadsTab(QWidget):
 
     def _on_item_updated(self, item: DownloadItem) -> None:
         self._dirty.add(item.id)
+        if item.id in self._auto_run_ids and item.status in (Status.DONE, Status.ERROR, Status.CANCELED):
+            self._auto_run_ids.discard(item.id)
+            if item.status == Status.DONE and item.main_path.exists():
+                self.auto_run.emit(str(item.main_path))
         if item.status in (Status.DONE, Status.ERROR, Status.CANCELED, Status.PAUSED):
             self._flush()  # 상태 변화는 바로 반영
 

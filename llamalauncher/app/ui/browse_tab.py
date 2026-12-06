@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import html
-from typing import Optional
+from pathlib import Path
+from typing import Callable, Optional
 
 from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
@@ -14,7 +15,8 @@ from PySide6.QtWidgets import (
 
 from ..core.hardware import SystemInfo, format_bytes
 from ..core.hf_client import (
-    Catalog, HFClient, HFError, HFModel, QuantFile, RepoFiles, model_fit, recommend_quant,
+    Catalog, HFClient, HFError, HFModel, QuantFile, RepoFiles, detect_format, hint_matches, model_fit,
+    parse_repo_ref, recommend_quant,
 )
 from ..core.recommender import Fit, ModelSpec, assess_fit
 from ..core.settings import Settings
@@ -25,6 +27,14 @@ SORTS = [("내 컴퓨터에 추천순", "recommended"), ("다운로드 많은 �
 
 QUANT_HELP = ("💡 같은 모델을 압축 정도(양자화)만 다르게 만든 파일들이에요. 숫자가 클수록(Q8 > Q6 > Q4 > Q2) "
               "품질이 좋지만 파일이 크고 느려요. 잘 모르면 ⭐ 추천 파일을 받으세요.")
+
+
+PIPELINE_KO = {"text-generation": "텍스트 생성(대화)", "image-text-to-text": "이미지+텍스트 이해 → 텍스트",
+               "feature-extraction": "임베딩(문서 검색용)", "sentence-similarity": "문장 유사도(임베딩)",
+               "text2text-generation": "텍스트 변환", "automatic-speech-recognition": "음성 인식",
+               "text-to-speech": "음성 합성", "text-to-image": "이미지 생성"}
+FMT_KO = {"gguf": "GGUF (llama.cpp·Ollama·LM Studio)", "mlx": "MLX (Apple Silicon 전용)",
+          "safetensors": "safetensors (vLLM)", "uzu": "uzu (Mirai, Apple Silicon 전용)"}
 
 
 def _num(n: int) -> str:
@@ -52,6 +62,7 @@ class BrowseTab(QWidget):
     download_requested = Signal(object, object, object)   # (HFModel, QuantFile, Optional[QuantFile] mmproj)
     ollama_pull_requested = Signal(str, str)              # (저장소, 양자화) → ollama pull hf.co/저장소:양자화
     uzu_pull_requested = Signal(str)                      # 저장소 → mirai가 직접 받는다
+    run_requested = Signal(str)                           # 이미 받은 파일 경로 → 서버 탭에서 바로 실행
 
     def __init__(self, settings: Settings, client: HFClient, save_settings):
         super().__init__()
@@ -68,6 +79,11 @@ class BrowseTab(QWidget):
         self.fmt = settings.hf_format or "gguf"
         self.ollama_available = False
         self.uzu_available = False
+        self._want_hint = ""            # 직접 입력에 들어 있던 파일·양자화
+        self._summary_orig = ""
+        self._summary_ko = ""
+        # 이미 받은 파일 찾기: (저장소, 파일) → 로컬 경로 (메인 창이 내 모델 목록으로 채워 줌)
+        self.local_path_for: Callable[[str, QuantFile], Optional[str]] = lambda repo, q: None
 
         root = QHBoxLayout(self)
         split = QSplitter(Qt.Horizontal)
@@ -149,6 +165,28 @@ class BrowseTab(QWidget):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
+        direct = QFrame()
+        direct.setObjectName("card")
+        dl = QVBoxLayout(direct)
+        dl.setContentsMargins(10, 8, 10, 8)
+        dl.addWidget(QLabel("<b>🔗 허깅페이스 모델 직접 입력</b>"))
+        drow = QHBoxLayout()
+        self.repo_edit = QLineEdit()
+        self.repo_edit.setPlaceholderText("예: AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF  (허깅페이스 주소를 붙여 넣어도 돼요)")
+        self.repo_edit.setClearButtonEnabled(True)
+        self.repo_edit.returnPressed.connect(self.lookup)
+        look = QPushButton("정보 보기")
+        look.setObjectName("primary")
+        look.clicked.connect(self.lookup)
+        drow.addWidget(self.repo_edit, 1)
+        drow.addWidget(look)
+        dl.addLayout(drow)
+        self.lookup_lbl = QLabel("모델 정보와 이 컴퓨터에서 돌아가는지 확인하고, 받기·실행까지 할 수 있어요.")
+        self.lookup_lbl.setObjectName("hint")
+        self.lookup_lbl.setWordWrap(True)
+        dl.addWidget(self.lookup_lbl)
+        lay.addWidget(direct)
+
         bar = QHBoxLayout()
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText("모델 이름으로 검색 (예: qwen, gemma, exaone)")
@@ -208,10 +246,19 @@ class BrowseTab(QWidget):
         self.d_meta.setWordWrap(True)
         self.d_meta.setTextFormat(Qt.RichText)
         lay.addWidget(self.d_meta)
+        self.d_fit = QLabel("")
+        self.d_fit.setWordWrap(True)
+        self.d_fit.setTextFormat(Qt.RichText)
+        lay.addWidget(self.d_fit)
         self.d_summary = QTextBrowser()
         self.d_summary.setOpenExternalLinks(True)
         self.d_summary.setMaximumHeight(150)
         lay.addWidget(self.d_summary)
+        self.ko_cb = QCheckBox("설명을 한국어로 번역해서 보기 (구글 번역)")
+        self.ko_cb.setToolTip("허깅페이스 모델 카드의 공개된 설명만 번역해요.")
+        self.ko_cb.setChecked(self.settings.hf_translate)
+        self.ko_cb.toggled.connect(self._on_translate_toggled)
+        lay.addWidget(self.ko_cb)
 
         files_title = QLabel("파일 고르기")
         files_title.setObjectName("sectionTitle")
@@ -237,7 +284,18 @@ class BrowseTab(QWidget):
         self.mmproj_cb.setChecked(True)
         self.mmproj_cb.hide()
         lay.addWidget(self.mmproj_cb)
+        self.run_after_cb = QCheckBox("다 받으면 바로 서버 실행")
+        self.run_after_cb.setToolTip("받기가 끝나면 서버 탭에서 이 모델로 서버를 바로 켜요.")
+        self.run_after_cb.setChecked(self.settings.hf_run_after)
+        self.run_after_cb.toggled.connect(self._on_run_after_toggled)
+        lay.addWidget(self.run_after_cb)
         btns = QHBoxLayout()
+        self.run_btn = QPushButton("▶ 받은 파일 실행")
+        self.run_btn.setObjectName("primary")
+        self.run_btn.setToolTip("이미 받아 둔 파일이에요. 서버 탭에서 바로 실행해요.")
+        self.run_btn.clicked.connect(self._run_local)
+        self.run_btn.hide()
+        btns.addWidget(self.run_btn)
         self.rec_btn = QPushButton("⭐ 추천 파일 받기")
         self.rec_btn.setObjectName("primary")
         self.rec_btn.clicked.connect(self._download_recommended)
@@ -343,7 +401,10 @@ class BrowseTab(QWidget):
         self.files = None
         self.d_title.setText("모델을 선택하면 자세한 정보가 나와요.")
         self.d_meta.setText("")
+        self.d_fit.setText("")
         self.d_summary.clear()
+        self._summary_orig = self._summary_ko = ""
+        self.run_btn.hide()
         self.f_table.setRowCount(0)
         self.mmproj_cb.hide()
         for b in (self.rec_btn, self.dl_btn, self.page_btn):
@@ -374,8 +435,11 @@ class BrowseTab(QWidget):
             meta.append("👁 이미지 이해")
         if m.gated:
             meta.append("🔒 허깅페이스 로그인·동의 필요")
+        if m.pipeline:
+            meta.append(f"용도: {html.escape(PIPELINE_KO.get(m.pipeline, m.pipeline))}")
         if m.base_model:
             meta.append(f"원본: {html.escape(m.base_model)}")
+        meta.append(f"내려받기 {_num(m.downloads)} · 좋아요 {_num(m.likes)}")
         if m.is_embedding:
             meta.append("📚 임베딩 전용 (대화 불가)")
         self.d_meta.setText(" · ".join(meta))
@@ -392,9 +456,88 @@ class BrowseTab(QWidget):
                           lambda f: seq == self._detail_seq and self._show_files(f),
                           lambda e: seq == self._detail_seq and self._files_error(e))
         run_in_background(lambda: self.client.readme_summary(repo),
-                          lambda s: seq == self._detail_seq and self.d_summary.setPlainText(
-                              s or "모델 카드에 설명이 없어요. [허깅페이스에서 보기]로 확인해 주세요."),
+                          lambda s: seq == self._detail_seq and self._show_summary(s),
                           lambda e: None)
+
+    # ---- 설명 (한국어 번역)
+    def _show_summary(self, text: str) -> None:
+        self._summary_orig, self._summary_ko = text or "", ""
+        if not text:
+            self.d_summary.setPlainText("모델 카드에 설명이 없어요. [허깅페이스에서 보기]로 확인해 주세요.")
+            return
+        if not self.ko_cb.isChecked():
+            self.d_summary.setPlainText(text)
+            return
+        self.d_summary.setPlainText("한국어로 번역하는 중…\n\n" + text)
+        self._translate(text)
+
+    def _translate(self, text: str) -> None:
+        from ..core.translate import translate_ko
+        seq = self._detail_seq
+        cache = self.client.cache_dir if hasattr(self.client, "cache_dir") else None
+        run_in_background(lambda: translate_ko(text, cache_dir=cache),
+                          lambda ko: seq == self._detail_seq and self._on_translated(text, ko),
+                          lambda e: seq == self._detail_seq and self.d_summary.setPlainText(text))
+
+    def _on_translated(self, orig: str, ko: str) -> None:
+        if orig != self._summary_orig:
+            return
+        self._summary_ko = ko
+        if self.ko_cb.isChecked():
+            self.d_summary.setPlainText((ko + "\n\n(자동 번역 — 원문은 체크를 끄면 보여요)") if ko
+                                        else orig + "\n\n(번역하지 못해서 원문을 보여 드려요)")
+
+    def _on_translate_toggled(self, on: bool) -> None:
+        self.settings.hf_translate = on
+        self.save_settings()
+        if not self._summary_orig:
+            return
+        if on and self._summary_ko:
+            self._on_translated(self._summary_orig, self._summary_ko)
+        elif on:
+            self._show_summary(self._summary_orig)
+        else:
+            self.d_summary.setPlainText(self._summary_orig)
+
+    def _on_run_after_toggled(self, on: bool) -> None:
+        self.settings.hf_run_after = on
+        self.save_settings()
+
+    # ---- 직접 입력
+    def lookup(self) -> None:
+        text = self.repo_edit.text()
+        if not text.strip():
+            return
+        try:
+            repo, hint = parse_repo_ref(text)
+        except ValueError as e:
+            self.lookup_lbl.setText("⚠️ " + str(e))
+            return
+        self.lookup_lbl.setText(f"{html.escape(repo)} 정보를 불러오는 중…")
+        self._search_seq += 1   # 진행 중인 검색 결과가 늦게 와도 덮어쓰지 않게
+        seq = self._search_seq
+        run_in_background(lambda: self.client.model_info(repo),
+                          lambda m: seq == self._search_seq and self._show_lookup(m, hint),
+                          lambda e: seq == self._search_seq and self.lookup_lbl.setText(
+                              "⚠️ " + (str(e) if isinstance(e, HFError) else f"정보를 가져오지 못했어요: {e}")))
+
+    def _show_lookup(self, m: HFModel, hint: str) -> None:
+        fmt = detect_format(m)
+        usable = self.fmt_combo.findData(fmt) >= 0
+        if usable and fmt != self.fmt:
+            self.fmt_combo.setCurrentIndex(self.fmt_combo.findData(fmt))
+            self.fmt = fmt
+            self.settings.hf_format = fmt
+            self.save_settings()
+        elif not usable:
+            self.fmt = fmt   # 정보와 파일은 보여 주되, 실행할 엔진이 없다고 알린다
+        self._want_hint = hint
+        msg = f"✅ {html.escape(m.id)} · 형식 {FMT_KO.get(fmt, fmt)}"
+        if not usable:
+            msg += " — ⚠️ 이 형식을 실행할 엔진이 이 컴퓨터에 없거나 설치되지 않았어요 ([런처] 탭 확인)."
+        self.lookup_lbl.setText(msg)
+        self._show_results([m])
+        self.status_lbl.setText("직접 입력한 모델이에요. 검색 결과로 돌아가려면 [검색]을 누르세요.")
 
     def _files_error(self, e: Exception) -> None:
         self.d_summary.append("\n⚠️ " + (str(e) if isinstance(e, HFError) else f"파일 목록 오류: {e}"))
@@ -429,8 +572,13 @@ class BrowseTab(QWidget):
             self.mmproj_cb.setText(f"비전 파일(mmproj, {format_bytes(files.mmproj[0].size)})도 함께 받기 — 이미지 입력에 필요")
         self.rec_btn.setEnabled(rec is not None)
         self.rec_btn.setToolTip("" if rec else "이 컴퓨터에서 쾌적하게 돌아가는 파일이 없어요. 더 작은 모델을 찾아 보세요.")
-        if rec_row is not None:
+        want_row = next((i for i, q in enumerate(files.quants) if hint_matches(q, self._want_hint)), None)
+        self._want_hint = ""
+        if want_row is not None:
+            self.f_table.selectRow(want_row)
+        elif rec_row is not None:
             self.f_table.selectRow(rec_row)
+        self._render_fit(files, rec)
         if not files.quants:
             what = {"gguf": "GGUF 모델 파일", "mlx": "MLX 모델", "safetensors": "safetensors 모델",
                     "uzu": "uzu 모델"}.get(self.fmt, "모델")
@@ -442,6 +590,39 @@ class BrowseTab(QWidget):
             self.d_summary.append("\nℹ️ 이 형식은 저장소의 모델 폴더 전체(설정·토크나이저 포함)를 받아요.")
         self._update_download_btn()
 
+    def _render_fit(self, files: RepoFiles, rec: Optional[QuantFile]) -> None:
+        """이 컴퓨터에서 돌아가는지 한눈에: 추천 파일과 가장 작은 파일 기준."""
+        if not self.system or not files.quants:
+            self.d_fit.setText("")
+            return
+        m = self.current
+        ram = format_bytes(self.system.total_ram) if getattr(self.system, "total_ram", 0) else ""
+        head = f"<b>이 컴퓨터{f'(메모리 {ram})' if ram else ''}에서</b>: "
+        best = rec or files.quants[0]
+        bfr = assess_fit(self.system, ModelSpec(file_size=best.size, n_ctx_train=m.context_length if m else None), 8192)
+        for row in range(self.table.rowCount()):   # 목록의 '이 컴퓨터' 칸도 실제 파일 기준으로 맞춘다
+            it = self.table.item(row, 0)
+            if it is not None and m and 0 <= it.data(Qt.UserRole) < len(self.models) and \
+                    self.models[it.data(Qt.UserRole)].id == m.id and self.table.item(row, 2):
+                self.table.item(row, 2).setText(bfr.fit.badge + (f" ({best.quant})" if rec else ""))
+                self.table.item(row, 2).setToolTip(f"{best.quant} {format_bytes(best.size)} 기준 — {bfr.reason}")
+        if rec:
+            fr = assess_fit(self.system, ModelSpec(file_size=rec.size, n_ctx_train=m.context_length if m else None), 8192)
+            self.d_fit.setText(head + f"{fr.fit.badge} — ⭐ 추천 파일 <b>{html.escape(rec.quant)}</b> "
+                               f"({format_bytes(rec.size)}). {html.escape(fr.reason)}")
+            return
+        small = files.quants[0]
+        fr = assess_fit(self.system, ModelSpec(file_size=small.size, n_ctx_train=m.context_length if m else None), 4096)
+        self.d_fit.setText(head + f"{fr.fit.badge} — 가장 작은 파일 {html.escape(small.quant)}"
+                           f"({format_bytes(small.size)})도 쾌적하게 돌리기 어려워요. {html.escape(fr.reason)}")
+
+    def _run_local(self) -> None:
+        q = self._selected_quant()
+        if q and self.current:
+            p = self.local_path_for(self.current.id, q)
+            if p:
+                self.run_requested.emit(p)
+
     def _selected_quant(self) -> Optional[QuantFile]:
         rows = self.f_table.selectionModel().selectedRows() if self.files else []
         return self.files.quants[rows[0].row()] if rows else None
@@ -449,6 +630,9 @@ class BrowseTab(QWidget):
     def _update_download_btn(self) -> None:
         q = self._selected_quant()
         self.dl_btn.setEnabled(q is not None)
+        local = self.local_path_for(self.current.id, q) if (q is not None and self.current) else None
+        self.run_btn.setVisible(bool(local))
+        self.dl_btn.setText("⬇ 다시 받기" if local else "⬇ 선택한 파일 받기")
         self.ollama_btn.setVisible(self.ollama_available and self.fmt == "gguf")
         self.ollama_btn.setEnabled(q is not None and not q.is_split)
         if q is not None and q.is_split:
