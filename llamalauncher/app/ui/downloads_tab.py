@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
@@ -29,6 +29,7 @@ class _Bridge(QObject):
 class DownloadsTab(QWidget):
     run_model = Signal(str)            # 완료된 모델 경로 → 서버 탭
     auto_run = Signal(str)             # '다 받으면 바로 실행'으로 받은 모델이 끝났을 때 → 서버 시작
+    files_deleted = Signal(object)     # 디스크에서 지운 모델 경로 목록 → 내 모델·서버 목록 갱신
     active_count_changed = Signal(int)
     token_changed = Signal(object)     # 새 토큰 (없으면 None)
 
@@ -45,6 +46,7 @@ class DownloadsTab(QWidget):
         self._rows: dict[str, int] = {}
         self._dirty: set[str] = set()
         self._auto_run_ids: set[str] = set()
+        self.in_use: Callable[[str], bool] = lambda path: False   # 서버에서 실행 중인 모델인지 (메인 창이 채움)
         self._refresh_timer = QTimer(self)
         self._refresh_timer.timeout.connect(self._flush)
         self._refresh_timer.start(250)  # 진행률 갱신을 묶어서 처리 (화면 깜빡임 방지)
@@ -99,8 +101,13 @@ class DownloadsTab(QWidget):
         bottom = QHBoxLayout()
         bottom.addStretch()
         clear = QPushButton("완료된 항목 목록에서 지우기")
+        clear.setToolTip("목록에서만 빼요. 받은 파일은 그대로 남아요.")
         clear.clicked.connect(self._clear_finished)
+        del_done = QPushButton("🗑 완료된 모델 파일 모두 삭제")
+        del_done.setToolTip("다 받은 모델 파일을 디스크에서 지워요 (실행 중인 모델은 빼고).")
+        del_done.clicked.connect(self._delete_all_done)
         bottom.addWidget(clear)
+        bottom.addWidget(del_done)
         root.addLayout(bottom)
 
         self._update_token_btn()
@@ -168,11 +175,15 @@ class DownloadsTab(QWidget):
         cancel.clicked.connect(lambda _=False, i=item.id: self._cancel(i))
         folder = QPushButton("폴더")
         folder.clicked.connect(lambda _=False, d=item.dest_dir: self._open_folder(Path(d)))
+        delete = QPushButton("🗑 삭제")
+        delete.setObjectName("delete")
+        delete.setToolTip("이 항목과 받은(받던) 파일을 디스크에서 지워요.")
+        delete.clicked.connect(lambda _=False, i=item.id: self._delete(i))
         run = QPushButton("▶ 실행")
         run.setObjectName("run")
         run.setToolTip("서버 탭에서 이 모델로 실행 준비")
         run.clicked.connect(lambda _=False, i=item.id: self._run(i))
-        for b in (toggle, cancel, folder, run):
+        for b in (toggle, cancel, folder, run, delete):
             bl.addWidget(b)
         self.table.setCellWidget(row, 5, btns)
         self.table.setRowHeight(row, 48)
@@ -234,6 +245,9 @@ class DownloadsTab(QWidget):
         toggle.setVisible(not done)
         cancel.setVisible(not done)
         run.setVisible(done)
+        delete = w.findChild(QPushButton, "delete")
+        if delete:
+            delete.setVisible(done or not (item.status.active or item.status == Status.QUEUED))
         if item.status.active or item.status == Status.QUEUED:
             toggle.setText("일시정지")
         else:
@@ -275,6 +289,49 @@ class DownloadsTab(QWidget):
             self.run_model.emit(str(item.main_path))
         elif item:
             QMessageBox.warning(self, "파일 없음", f"모델 파일을 찾을 수 없어요:\n{item.main_path}")
+
+    def _delete(self, item_id: str, ask: bool = True) -> list[str]:
+        item = self.manager.items.get(item_id)
+        if not item:
+            return []
+        if item.status == Status.DONE and self.in_use(str(item.main_path)):
+            QMessageBox.information(self, "실행 중인 모델이에요", f"{item.display_name}은(는) 지금 서버에서 실행 중이에요. "
+                                    "서버를 먼저 멈춘 뒤 지워 주세요.")
+            return []
+        if ask:
+            size = format_bytes(item.total if item.status == Status.DONE else item.downloaded)
+            what = "받은 파일" if item.status == Status.DONE else "받던 파일"
+            if QMessageBox.question(self, "모델 파일 삭제",
+                                    f"{item.display_name}\n\n{what}({size})을(를) 디스크에서 지울까요? 되돌릴 수 없어요.\n"
+                                    f"위치: {item.dest_dir}") != QMessageBox.Yes:
+                return []
+        main = str(item.main_path)
+        self.manager.delete(item_id)
+        self._remove_row(item_id)
+        self._auto_run_ids.discard(item_id)
+        self.files_deleted.emit([main])
+        return [main]
+
+    def _delete_all_done(self) -> None:
+        done = [i for i in self.manager.items.values()
+                if i.status == Status.DONE and not self.in_use(str(i.main_path))]
+        if not done:
+            QMessageBox.information(self, "지울 모델이 없어요", "다 받은 모델이 없거나, 지금 실행 중인 모델뿐이에요.")
+            return
+        total = sum(i.total for i in done)
+        names = "\n".join(f"• {i.display_name} ({format_bytes(i.total)})" for i in done[:12])
+        more = f"\n… 외 {len(done) - 12}개" if len(done) > 12 else ""
+        if QMessageBox.question(self, "완료된 모델 파일 모두 삭제",
+                                f"{len(done)}개 모델, 모두 {format_bytes(total)}을(를) 디스크에서 지울까요? 되돌릴 수 없어요.\n\n"
+                                f"{names}{more}") != QMessageBox.Yes:
+            return
+        paths = []
+        for i in done:
+            main = str(i.main_path)
+            self.manager.delete(i.id)
+            self._remove_row(i.id)
+            paths.append(main)
+        self.files_deleted.emit(paths)
 
     def _clear_finished(self) -> None:
         for item in list(self.manager.items.values()):

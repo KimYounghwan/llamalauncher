@@ -106,6 +106,9 @@ class MainWindow(QMainWindow):
         self.browse.run_requested.connect(self._run_and_start)
         self.browse.local_path_for = self._local_path_for
         self.downloads.auto_run.connect(self._run_and_start)
+        self.server.redownload_requested.connect(self._redownload)
+        self.downloads.in_use = lambda p: self.server.controller.is_active and self.server.running.get("model_path") == p
+        self.downloads.files_deleted.connect(self._on_download_files_deleted)
         self.browse.uzu_pull_requested.connect(self._uzu_pull)
         self.downloads.run_model.connect(self._run_model)
         self.downloads.active_count_changed.connect(self._on_downloads_count)
@@ -351,6 +354,85 @@ class MainWindow(QMainWindow):
         launcher = by_id("uzu")
         self.tabs.setCurrentIndex(self.launchers_index)
         self.launchers.run_plan(launcher, launcher.pull_plan(st, repo), "받기")
+
+    def _on_download_files_deleted(self, paths: list) -> None:
+        for p in paths:
+            self.models._forget_paths(p)
+        self.save_settings()
+        self.models.refresh_later()
+        self.statusBar().showMessage(f"🗑 모델 {len(paths)}개를 지웠어요.", 5000)
+
+    # ---- 실행 오류 → 다시 받기
+    def redownload_source(self, path: str) -> Optional[dict]:
+        """이 모델 파일을 어디서 받았는지: {repo, fmt, names, quant, mmproj, inside}. 모르면 None."""
+        from ..core.downloader import read_manifest
+        mdir = Path(self.settings.models_dir)
+        e = next((x for x in read_manifest(mdir) if x.get("path") == path), None) or {}
+        m = next((x for x in self.models.models if str(x.path) == path), None)
+        repo = e.get("repo") or (m.repo if m else "")
+        if not repo or (m and m.source in ("ollama", "hfcache", "mirai", "strata")):
+            return None
+        fmt = e.get("format") or (m.fmt if m else "gguf")
+        names = {Path(n).name for n in (e.get("files") or [])} or {Path(path).name}
+        try:
+            inside = Path(path).resolve().is_relative_to(mdir.resolve())
+        except OSError:
+            inside = False
+        return {"repo": repo, "fmt": fmt, "names": names, "quant": e.get("quant") or (m.quant if m else ""),
+                "mmproj": Path(e["mmproj"]).name if e.get("mmproj") else "", "inside": inside}
+
+    def _redownload(self, path: str) -> None:
+        src = self.redownload_source(path)
+        name = Path(path).name
+        if not src:
+            if QMessageBox.question(
+                    self, "모델 파일에 문제가 있어요",
+                    f"{name}\n\n모델 파일이 손상됐거나 덜 받아진 것 같아요. 어디서 받은 파일인지 알 수 없어서 자동으로 다시 받을 수는 "
+                    "없어요.\n[모델 찾기]에서 같은 모델을 찾아 다시 받을까요?") == QMessageBox.Yes:
+                self.tabs.setCurrentWidget(self.browse)
+                self.browse.repo_edit.setFocus()
+            return
+        note = "기존 파일을 지우고 " if src["inside"] else "원래 파일은 그대로 두고 라마런처 모델 폴더에 "
+        if QMessageBox.question(
+                self, "모델을 다시 받을까요?",
+                f"{name}\n\n모델 파일이 손상됐거나 덜 받아진 것 같아요 (실행 중 파일 읽기 오류).\n"
+                f"{note}허깅페이스({src['repo']})에서 같은 파일을 다시 받고, 다 받으면 바로 실행할까요?") != QMessageBox.Yes:
+            return
+        if self.server.controller.is_active:
+            self.server.controller.stop_blocking(5000)
+        self.statusBar().showMessage(f"{src['repo']} 파일 목록을 확인하는 중…", 5000)
+        from .workers import run_in_background
+        repo, fmt = src["repo"], src["fmt"]
+        run_in_background(lambda: self.hf.list_files(repo, use_cache=False, fmt=fmt),
+                          lambda files: self._redownload_files(path, src, files),
+                          lambda e: QMessageBox.warning(self, "다시 받을 수 없어요", f"허깅페이스에서 파일 목록을 가져오지 못했어요.\n{e}"))
+
+    def _redownload_files(self, path: str, src: dict, files) -> None:
+        target = next((q for q in files.quants if {Path(p).name for p in q.paths} & src["names"]), None) or \
+            next((q for q in files.quants if src["quant"] and q.quant == src["quant"]), None)
+        if not target:
+            QMessageBox.warning(self, "다시 받을 수 없어요",
+                                f"{src['repo']} 저장소에서 같은 파일을 찾지 못했어요. 저장소가 바뀌었을 수 있어요. [모델 찾기]에서 다시 골라 주세요.")
+            return
+        mm = next((q for q in files.mmproj if src["mmproj"] and Path(q.paths[0]).name == src["mmproj"]), None)
+        if src["inside"]:
+            base = Path(path) if Path(path).is_dir() else Path(path).parent
+            for q in [target] + ([mm] if mm else []):
+                for p in q.paths:
+                    f = base / (p if q.kind != "gguf" else Path(p).name)
+                    try:
+                        f.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+        # 예전에 끝난 같은 받기 항목이 남아 있으면 새로 받지 않으므로 목록에서 뺀다
+        mgr = self.downloads.manager
+        for it in list(mgr.items.values()):
+            if it.repo == src["repo"] and it.quant == target.quant and not it.status.active:
+                mgr.remove(it.id)
+                self.downloads._remove_row(it.id)
+        if self.downloads.enqueue(HFModel(id=src["repo"]), target, mm, run_after=True):
+            self.tabs.setCurrentIndex(self.downloads_index)
+            self.statusBar().showMessage(f"⬇️ {target.filename} 을(를) 다시 받는 중이에요. 다 받으면 바로 실행해요.", 8000)
 
     def _local_path_for(self, repo: str, q) -> Optional[str]:
         """모델 찾기에서 고른 파일을 이미 받아 두었으면 그 경로."""

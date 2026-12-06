@@ -1,0 +1,147 @@
+"""모델 실행 오류(파일 손상) → 다시 받기."""
+
+import json
+import tempfile
+from pathlib import Path
+
+from PySide6.QtWidgets import QMessageBox
+
+from llamalauncher.app.core import server_log
+from llamalauncher.app.core.hf_client import parse_tree
+
+
+def test_is_model_file_error():
+    assert server_log.is_model_file_error(["llama_model_load: error loading model: tensor data is not within the file bounds"])
+    assert server_log.is_model_file_error(["gguf_init_from_file: invalid magic characters"])
+    # 엔진·메모리 문제는 다시 받아도 소용없다
+    assert not server_log.is_model_file_error(["error loading model: unknown model architecture: 'foo'",
+                                               "failed to load model"])
+    assert not server_log.is_model_file_error(["ggml_metal: out of memory", "failed to load model"])
+    assert not server_log.is_model_file_error(["server listening"])
+
+
+def _setup(qapp, tmp_path, monkeypatch):
+    from tests.test_manage import _window
+    w = _window(qapp, tmp_path, monkeypatch)
+    mdir = Path(w.settings.models_dir)
+    d = mdir / "unsloth" / "X-GGUF"
+    d.mkdir(parents=True)
+    f = d / "X-Q4_K_M.gguf"
+    f.write_bytes(b"broken")
+    from llamalauncher.app.core.downloader import manifest_path
+    manifest_path(mdir).write_text(json.dumps({"models": [
+        {"path": str(f), "repo": "unsloth/X-GGUF", "quant": "Q4_K_M", "files": ["X-Q4_K_M.gguf"], "format": "gguf"}]}))
+    return w, f
+
+
+def test_redownload_flow(qapp, tmp_path, monkeypatch):
+    from llamalauncher.app.core.downloader import manifest_path
+    w, f = _setup(qapp, tmp_path, monkeypatch)
+    assert manifest_path(Path(w.settings.models_dir)).exists()
+    src = w.redownload_source(str(f))
+    assert src["repo"] == "unsloth/X-GGUF" and src["inside"] and src["names"] == {"X-Q4_K_M.gguf"}
+    files = parse_tree("unsloth/X-GGUF", [{"type": "file", "path": "X-Q4_K_M.gguf", "size": 6},
+                                          {"type": "file", "path": "X-Q8_0.gguf", "size": 9}])
+    got = []
+    monkeypatch.setattr(w.downloads, "enqueue", lambda m, q, mm, run_after=False: got.append((m.id, q.quant, run_after)) or True)
+    w._redownload_files(str(f), src, files)
+    assert got == [("unsloth/X-GGUF", "Q4_K_M", True)]
+    assert not f.exists()                                   # 손상된 파일은 지우고 새로 받는다
+    w.close()
+
+
+def test_redownload_unknown_source_goes_to_browse(qapp, tmp_path, monkeypatch):
+    from tests.test_manage import _window
+    w = _window(qapp, tmp_path, monkeypatch)
+    lone = tmp_path / "somewhere.gguf"
+    lone.write_bytes(b"x")
+    assert w.redownload_source(str(lone)) is None
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
+    w._redownload(str(lone))
+    assert w.tabs.currentWidget() is w.browse
+    w.close()
+
+
+def test_server_tab_offers_redownload_on_file_error(qapp, tmp_path, monkeypatch):
+    from llamalauncher.app.core.server import ServerState
+    from tests.test_manage import _window
+    w = _window(qapp, tmp_path, monkeypatch)
+    srv = w.server
+    asked = []
+    monkeypatch.setattr(w, "_redownload", lambda p: asked.append(p))
+    srv.redownload_requested.disconnect()
+    srv.redownload_requested.connect(w._redownload)
+    srv.running = {"model_path": "/m/x.gguf"}
+    monkeypatch.setattr(srv.controller, "recent_lines", lambda: ["gguf_init_from_file: invalid magic characters"])
+    srv._on_state(ServerState.ERROR)
+    for _ in range(5):
+        qapp.processEvents()
+    assert asked == ["/m/x.gguf"] and not srv.redl_btn.isHidden()
+    srv._on_state(ServerState.ERROR)                        # 같은 실패로 두 번 묻지 않는다
+    for _ in range(5):
+        qapp.processEvents()
+    assert asked == ["/m/x.gguf"]
+    w.close()
+
+
+# ---------------------------------------------------------------- 다운로드 탭 삭제
+# 실제 다운로드 기록·모델을 절대 건드리지 않도록 설정 폴더와 모델 폴더를 모두 임시 폴더로 돌린다.
+def _isolated_tab(tmp_path, monkeypatch):
+    import llamalauncher.app.ui.downloads_tab as dt
+    from llamalauncher.app.core.settings import Settings
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(dt, "config_dir", lambda: tmp_path / "cfg")
+    tab = dt.DownloadsTab(Settings(models_dir=str(tmp_path / "models")), lambda: None)
+    assert tab.manager.state_path == tmp_path / "cfg" / "downloads.json"
+    assert not tab.manager.items                       # 임시 기록에서 시작
+    return tab
+
+
+def _done_item(mgr, mdir: Path, name="Y-Q4_K_M.gguf"):
+    from llamalauncher.app.core.downloader import DownloadItem, FileSpec, Status, manifest_path, write_manifest_entry
+    assert str(mdir).startswith(tempfile.gettempdir()) or "pytest" in str(mdir)
+    d = mdir / "acme" / "Y-GGUF"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / name).write_bytes(b"model")
+    (d / "mmproj-F16.gguf").write_bytes(b"mm")
+    item = DownloadItem(repo="acme/Y-GGUF", quant=name, dest_dir=str(d), mmproj="mmproj-F16.gguf",
+                        files=[FileSpec(name, 5), FileSpec("mmproj-F16.gguf", 2)], status=Status.DONE, downloaded=7)
+    mgr.items[item.id] = item
+    write_manifest_entry(item)
+    assert manifest_path(mdir).exists()
+    return item
+
+
+def test_manager_delete_removes_files_and_manifest(tmp_path):
+    from llamalauncher.app.core.downloader import DownloadManager, read_manifest
+    mgr = DownloadManager(tmp_path / "state.json")
+    item = _done_item(mgr, tmp_path / "models")
+    removed = mgr.delete(item.id)
+    assert len(removed) == 2 and item.id not in mgr.items
+    assert not (tmp_path / "models" / "acme").exists()        # 빈 폴더도 정리
+    assert read_manifest(tmp_path / "models") == []
+
+
+def test_downloads_tab_delete(qapp, tmp_path, monkeypatch):
+    tab = _isolated_tab(tmp_path, monkeypatch)
+    mdir = tmp_path / "models"
+    a = _done_item(tab.manager, mdir)
+    tab._ensure_row(a)
+    deleted = []
+    tab.files_deleted.connect(deleted.append)
+    # 실행 중이면 지우지 않는다
+    tab.in_use = lambda p: True
+    monkeypatch.setattr(QMessageBox, "information", lambda *x, **k: QMessageBox.Ok)
+    assert tab._delete(a.id, ask=False) == [] and a.main_path.exists()
+    tab.in_use = lambda p: False
+    monkeypatch.setattr(QMessageBox, "question", lambda *x, **k: QMessageBox.No)
+    assert tab._delete(a.id) == [] and a.main_path.exists()     # 취소하면 그대로
+    monkeypatch.setattr(QMessageBox, "question", lambda *x, **k: QMessageBox.Yes)
+    assert tab._delete(a.id) == [str(a.main_path)]
+    assert not a.main_path.exists() and deleted == [[str(a.main_path)]] and a.id not in tab._rows
+    b = _done_item(tab.manager, mdir, "Z-Q8_0.gguf")
+    tab._ensure_row(b)
+    assert list(tab.manager.items) == [b.id]               # 지울 대상은 임시로 만든 항목뿐
+    tab._delete_all_done()
+    assert not b.main_path.exists() and deleted[-1] == [str(b.main_path)]
+    tab.shutdown()

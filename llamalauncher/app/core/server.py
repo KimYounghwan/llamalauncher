@@ -97,6 +97,9 @@ class ServerController(QObject):
     def base_url(self) -> str:
         return f"http://{client_host(self.host)}:{self.port}"
 
+    def recent_lines(self) -> list[str]:
+        return list(self._recent)
+
     @property
     def is_active(self) -> bool:
         return self.state in (ServerState.STARTING, ServerState.RUNNING, ServerState.STOPPING)

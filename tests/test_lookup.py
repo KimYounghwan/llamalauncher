@@ -145,9 +145,8 @@ def test_browse_lookup_flow(qapp, tmp_path, monkeypatch):
 
 def test_downloads_auto_run(qapp, tmp_path, monkeypatch):
     from llamalauncher.app.core.downloader import Status
-    from llamalauncher.app.core.settings import Settings
-    from llamalauncher.app.ui.downloads_tab import DownloadsTab
-    tab = DownloadsTab(Settings(models_dir=str(tmp_path)), lambda: None)
+    from tests.test_redownload import _isolated_tab
+    tab = _isolated_tab(tmp_path, monkeypatch)
     got = []
     tab.auto_run.connect(got.append)
     f = tmp_path / "m.gguf"

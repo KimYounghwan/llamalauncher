@@ -25,6 +25,7 @@ from ..core.netutil import find_free_port, generate_api_key, is_port_free, lan_i
 from ..core.recommender import (
     CTX_STEPS, Fit, ModelSpec, Preset, ServerOptions, assess_fit, build_server_args, format_command, recommend,
 )
+from ..core import server_log
 from ..core.server import ServerController, ServerState, clear_pid_file, find_orphan_server
 from ..core.settings import Settings, logs_dir
 from .workers import run_in_background
@@ -72,6 +73,7 @@ class ServerTab(QWidget):
     server_state_changed = Signal(object)
     model_file_picked = Signal(str)  # [파일 선택…]으로 직접 고른 모델 (내 모델 목록에 추가용)
     open_launchers = Signal()        # 런처 탭으로 가기 (엔진이 설치되지 않았을 때)
+    redownload_requested = Signal(str)   # 모델 파일이 손상된 것 같을 때 → 다시 받기 (모델 경로)
 
     def __init__(self, settings: Settings, save_settings):
         super().__init__()
@@ -83,6 +85,7 @@ class ServerTab(QWidget):
         except KeyError:
             self.launcher = by_id("llamacpp")
         self.model_dir: Optional[str] = None  # MLX/vLLM처럼 모델이 폴더인 경우
+        self._failed_model: Optional[str] = None  # 파일 손상으로 실패한 모델 (다시 받기 안내용)
         self.launcher_status: Optional[LauncherStatus] = None
         self.model_info: Optional[gguf.GGUFInfo] = None
         # 내 모델 탭이 채워 주는 도우미 (표시 이름, Ollama처럼 같은 폴더에 없는 비전 파일)
@@ -396,6 +399,12 @@ class ServerTab(QWidget):
         self.hint_lbl.setObjectName("errorBanner")
         self.hint_lbl.hide()
         lay.addWidget(self.hint_lbl)
+        self.redl_btn = QPushButton("⬇ 모델 다시 받기")
+        self.redl_btn.setObjectName("primary")
+        self.redl_btn.setToolTip("손상됐거나 덜 받아진 모델 파일을 지우고 허깅페이스에서 다시 받은 뒤 바로 실행해요.")
+        self.redl_btn.clicked.connect(lambda: self._failed_model and self.redownload_requested.emit(self._failed_model))
+        self.redl_btn.hide()
+        lay.addWidget(self.redl_btn)
 
         btns = QHBoxLayout()
         self.start_btn = QPushButton("▶  서버 시작")
@@ -958,6 +967,8 @@ class ServerTab(QWidget):
             QMessageBox.warning(self, "실행할 수 없어요", str(e))
             return
         self.hint_lbl.hide()
+        self.redl_btn.hide()
+        self._failed_model = None
         self.gen_lbl.setText("답변 생성 속도: —")
         self.prompt_lbl.setText("입력 처리 속도: —")
         self._open_log_file()
@@ -990,6 +1001,12 @@ class ServerTab(QWidget):
 
     # ------------------------------------------------------------------ 상태 표시
     def _on_state(self, state: ServerState) -> None:
+        if state == ServerState.ERROR and self.running.get("model_path") and \
+                server_log.is_model_file_error(self.controller.recent_lines()) and \
+                self._failed_model != self.running["model_path"]:
+            self._failed_model = self.running["model_path"]
+            self.redl_btn.show()
+            QTimer.singleShot(0, lambda p=self._failed_model: self.redownload_requested.emit(p))
         color = STATE_COLORS[state]
         self.light.setStyleSheet(f"background:{color}; border-radius:8px;")
         self.state_lbl.setText(state.label)

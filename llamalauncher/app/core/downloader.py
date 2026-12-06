@@ -246,6 +246,21 @@ class DownloadManager:
                 return
         self._finish_cancel(item, delete_files)
 
+    def delete(self, item_id: str) -> list[Path]:
+        """항목과 받은 파일(받던 .part 포함)을 디스크에서 지운다. 받는 중이면 취소한다. 지운 경로를 돌려준다."""
+        with self._lock:
+            item = self.items.get(item_id)
+        if not item:
+            return []
+        if item.status.active or item_id in self._threads:
+            self.cancel(item_id, delete_files=True)
+            return []
+        removed = delete_item_files(item)
+        with self._lock:
+            self.items.pop(item_id, None)
+        self.save()
+        return removed
+
     def remove(self, item_id: str) -> None:
         """완료/취소/오류 항목을 목록에서만 지운다 (파일은 그대로)."""
         with self._lock:
@@ -466,6 +481,40 @@ def read_manifest(models_dir: Path) -> list[dict]:
         return json.loads(manifest_path(models_dir).read_text(encoding="utf-8")).get("models", [])
     except (OSError, json.JSONDecodeError):
         return []
+
+
+def delete_item_files(item: DownloadItem) -> list[Path]:
+    """받은 파일과 .part를 지우고, 비게 된 폴더도 정리한다. 받은 모델 목록(manifest)에서도 뺀다."""
+    dest = Path(item.dest_dir)
+    removed: list[Path] = []
+    for f in item.files:
+        for p in (dest / f.filename, dest / (f.filename + ".part")):
+            try:
+                if p.is_file():
+                    p.unlink()
+                    removed.append(p)
+            except OSError:
+                pass
+    # 폴더형 모델은 형식별 폴더 아래 저장소 전용 폴더라 남은 것까지 지운다 (config 등 목록 밖 파일)
+    if item.kind != "gguf" and dest.is_dir() and dest.parent.name == item.kind:
+        shutil.rmtree(dest, ignore_errors=True)
+    # 비게 된 폴더 정리 (<모델 폴더>/<제작자>/<저장소>)
+    for d in (dest, dest.parent):
+        try:
+            if d.is_dir() and not any(d.iterdir()):
+                d.rmdir()
+        except OSError:
+            pass
+    models_dir = dest.parent.parent if item.kind == "gguf" else dest.parent.parent
+    try:
+        entries = read_manifest(models_dir)
+        keep = [e for e in entries if e.get("path") != str(item.main_path)]
+        if len(keep) != len(entries):
+            manifest_path(models_dir).write_text(json.dumps({"models": keep}, ensure_ascii=False, indent=1),
+                                                 encoding="utf-8")
+    except OSError:
+        pass
+    return removed
 
 
 def write_manifest_entry(item: DownloadItem) -> None:

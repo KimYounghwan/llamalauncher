@@ -56,6 +56,22 @@ _HINTS: list[tuple[tuple[str, ...], str]] = [
 ]
 
 
+# 모델 파일이 덜 받아졌거나 손상됐을 때 엔진이 내는 말 (다시 받으면 고쳐지는 오류)
+_FILE_BROKEN = ("invalid magic", "gguf_init_from_file", "tensor data is not within", "failed to read",
+                "unexpectedly reached end of file", "unexpected end of file", "file is truncated", "corrupt",
+                "failed to load model", "error loading model", "safetensors_rust.safetensorerror",
+                "header too large", "incomplete metadata", "invalid header")
+# 파일은 멀쩡하고 엔진·설정 문제인 경우 (다시 받아도 소용없음)
+_NOT_FILE = ("unknown model architecture", "unknown architecture", "out of memory", "failed to allocate",
+             "unable to allocate", "insufficient memory", "address already in use", "couldn't bind")
+
+
+def is_model_file_error(lines: list[str]) -> bool:
+    """최근 로그로 보아 모델 파일을 다시 받으면 고쳐질 오류인지."""
+    text = "\n".join(lines).lower()
+    return any(k in text for k in _FILE_BROKEN) and not any(k in text for k in _NOT_FILE)
+
+
 def explain_error(lines: list[str]) -> Optional[str]:
     """최근 로그에서 원인을 찾아 해결 방법을 돌려준다."""
     text = "\n".join(lines).lower()
