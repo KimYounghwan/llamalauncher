@@ -145,3 +145,29 @@ def test_downloads_tab_delete(qapp, tmp_path, monkeypatch):
     tab._delete_all_done()
     assert not b.main_path.exists() and deleted[-1] == [str(b.main_path)]
     tab.shutdown()
+
+
+def test_web_ui_button_per_engine(qapp, tmp_path, monkeypatch):
+    """uzu·Ollama·MLX처럼 브라우저 화면이 없는 엔진은 채팅 테스트 탭으로 보낸다 (uzu는 / 가 404)."""
+    from llamalauncher.app.core.launchers import by_id
+    from llamalauncher.app.core.server import ServerState
+    from tests.test_manage import _window
+    assert by_id("llamacpp").web_ui and by_id("koboldcpp").web_ui and by_id("strata").web_ui
+    assert not any(by_id(i).web_ui for i in ("uzu", "ollama", "mlx", "vllm"))
+    w = _window(qapp, tmp_path, monkeypatch)
+    srv = w.server
+    srv.running = {"engine": "uzu", "engine_name": "uzu (Mirai)"}
+    srv.controller.state = ServerState.RUNNING
+    srv._on_state(ServerState.RUNNING)
+    assert "채팅 테스트" in srv.open_btn.text() and "웹 UI: 없음" in srv.url_lbl.text()
+    opened = []
+    monkeypatch.setattr("llamalauncher.app.ui.server_tab.QDesktopServices.openUrl", lambda u: opened.append(u))
+    srv.open_btn.click()
+    assert w.tabs.currentIndex() == w.chat_index and not opened
+    srv.running = {"engine": "llamacpp", "engine_name": "llama.cpp"}
+    srv._on_state(ServerState.RUNNING)
+    assert "브라우저" in srv.open_btn.text()
+    srv.open_btn.click()
+    assert opened
+    srv.controller.state = ServerState.STOPPED
+    w.close()

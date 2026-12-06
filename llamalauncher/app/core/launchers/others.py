@@ -33,6 +33,7 @@ def _read_version_file(d: Path) -> str:
 # ---------------------------------------------------------------- KoboldCpp
 class KoboldCppLauncher(Launcher):
     id = "koboldcpp"
+    web_ui = True    # KoboldAI Lite
     name = "KoboldCpp"
     description = "실행 파일 하나로 끝나는 llama.cpp 기반 런처. 소설·롤플레이용 웹 화면이 함께 있어요."
     homepage = "https://github.com/LostRuins/koboldcpp/releases"

@@ -74,6 +74,7 @@ class ServerTab(QWidget):
     model_file_picked = Signal(str)  # [파일 선택…]으로 직접 고른 모델 (내 모델 목록에 추가용)
     open_launchers = Signal()        # 런처 탭으로 가기 (엔진이 설치되지 않았을 때)
     redownload_requested = Signal(str)   # 모델 파일이 손상된 것 같을 때 → 다시 받기 (모델 경로)
+    open_chat = Signal()                 # 웹 화면이 없는 엔진: 채팅 테스트 탭으로
 
     def __init__(self, settings: Settings, save_settings):
         super().__init__()
@@ -429,7 +430,7 @@ class ServerTab(QWidget):
         cf.addWidget(self.url_lbl)
         url_btns = QHBoxLayout()
         self.open_btn = QPushButton("🌐 브라우저에서 웹 UI 열기")
-        self.open_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(self.controller.base_url)))
+        self.open_btn.clicked.connect(self._open_web_ui)
         self.copy_url_btn = QPushButton("API 주소 복사")
         self.copy_url_btn.clicked.connect(
             lambda: QGuiApplication.clipboard().setText(self.controller.base_url + "/v1"))
@@ -983,6 +984,28 @@ class ServerTab(QWidget):
                         "tools": bool(self.model_info and self.model_info.supports_tools)}
         self.controller.start(spec.program, spec.args, spec.host, spec.port, spec.health_path, spec.env, spec.prepare)
 
+    def _running_web_ui(self) -> bool:
+        """실행 중인 엔진에 브라우저 화면이 있는지 (실행 중이 아니면 지금 고른 엔진 기준)."""
+        eng = self.running.get("engine") if self.controller.is_active else None
+        try:
+            return by_id(eng).web_ui if eng else self.launcher.web_ui
+        except KeyError:
+            return False
+
+    def _update_open_btn(self) -> None:
+        if self._running_web_ui():
+            self.open_btn.setText("🌐 브라우저에서 웹 UI 열기")
+            self.open_btn.setToolTip("서버에 들어 있는 채팅 화면을 브라우저로 열어요.")
+        else:
+            self.open_btn.setText("💬 채팅 테스트에서 대화")
+            self.open_btn.setToolTip("이 엔진은 브라우저 화면이 없어요. 라마런처의 채팅 테스트 탭에서 대화해요.")
+
+    def _open_web_ui(self) -> None:
+        if self._running_web_ui():
+            QDesktopServices.openUrl(QUrl(self.controller.base_url))
+        else:
+            self.open_chat.emit()
+
     def restart_server(self) -> None:
         if not self.controller.is_active:
             self.start_server()
@@ -1016,11 +1039,15 @@ class ServerTab(QWidget):
         self.stop_btn.setEnabled(state in (ServerState.STARTING, ServerState.RUNNING))
         self.restart_btn.setEnabled(state in (ServerState.RUNNING, ServerState.ERROR) and ready)
         running = state == ServerState.RUNNING
+        self._update_open_btn()
         self.open_btn.setEnabled(running)
         self.copy_url_btn.setEnabled(running)
         if running:
             url = self.controller.base_url
-            lines = [f"웹 UI: <a href='{url}'>{url}</a>",
+            web = (f"웹 UI: <a href='{url}'>{url}</a>" if self._running_web_ui() else
+                   f"웹 UI: 없음 — {html.escape(self.running.get('engine_name') or self.launcher.name)}은(는) 브라우저 화면 없이 "
+                   "API만 제공해요. 💬 채팅 테스트 탭에서 대화할 수 있어요.")
+            lines = [web,
                      f"OpenAI 호환 API: <code>{url}/v1</code> (모델 이름: <code>{html.escape(self.alias.text() or '아무거나')}</code>)"]
             if self.controller.host == "0.0.0.0":
                 ip = lan_ip()

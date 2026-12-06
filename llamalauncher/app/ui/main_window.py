@@ -107,6 +107,7 @@ class MainWindow(QMainWindow):
         self.browse.local_path_for = self._local_path_for
         self.downloads.auto_run.connect(self._run_and_start)
         self.server.redownload_requested.connect(self._redownload)
+        self.server.open_chat.connect(lambda: self.tabs.setCurrentIndex(self.chat_index))
         self.downloads.in_use = lambda p: self.server.controller.is_active and self.server.running.get("model_path") == p
         self.downloads.files_deleted.connect(self._on_download_files_deleted)
         self.browse.uzu_pull_requested.connect(self._uzu_pull)

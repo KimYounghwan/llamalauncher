@@ -86,6 +86,7 @@ def parse_capabilities(help_text: str) -> set[str]:
 
 class LlamaCppLauncher(Launcher):
     id = "llamacpp"
+    web_ui = True
     name = "llama.cpp"
     description = "가볍고 빠른 기본 실행 엔진. GGUF 모델을 거의 모든 컴퓨터에서 실행해요."
     homepage = "https://github.com/ggml-org/llama.cpp"

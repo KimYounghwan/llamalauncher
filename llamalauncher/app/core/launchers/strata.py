@@ -59,6 +59,7 @@ class StrataLauncher(Launcher):
     formats = ("strata",)
     default_port = 8080
     model_is_config = True
+    web_ui = True    # http://<주소>/ 채팅 화면
 
     def availability(self, system):
         mach = platform.machine().lower()
