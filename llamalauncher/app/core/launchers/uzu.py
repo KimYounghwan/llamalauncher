@@ -32,6 +32,57 @@ def macos_major() -> int:
         return 0
 
 
+_ROW_RE = re.compile(r"│\s*(.+?)\s*│\s*(\S+)\s*│")
+
+
+def parse_table_ids(text: str) -> list[str]:
+    """mirai list-models / list-checkpoints 표에서 ID 칸만 뽑는다 (머리글 제외)."""
+    out = []
+    for m in _ROW_RE.finditer(text or ""):
+        name, ident = m.group(1), m.group(2)
+        if ident != "ID" and ":" in ident:
+            out.append(ident)
+    return out
+
+
+def checkpoint_keys(checkpoint: str) -> list[str]:
+    """'alibaba:qwen3.5:0.8b:mirai:mirai-m:4' → ['qwen3.5-0.8b-m', 'qwen3.5-m'] (허깅페이스 저장소 이름과 맞춰 볼 열쇠)."""
+    parts = checkpoint.lower().split(":")
+    if "mirai" not in parts[1:]:
+        return []
+    i = parts.index("mirai", 1)
+    core = parts[1:i]
+    variant = parts[i + 1].removeprefix("mirai-") if i + 1 < len(parts) else ""
+    if not core or not variant:
+        return []
+    keys = ["-".join(core + [variant])]
+    if len(core) >= 2:
+        keys.append("-".join([core[0]] + core[2:] + [variant]))   # 크기 없는 저장소 이름 (예: d3-flash-M)
+    return keys
+
+
+def repo_key(repo: str) -> str:
+    return repo.split("/", 1)[-1].lower()
+
+
+def build_catalog(checkpoints: list[str]) -> dict[str, str]:
+    """허깅페이스 저장소 열쇠 → mirai 체크포인트 ID. 겹치는 열쇠(크기 없는 이름)는 하나뿐일 때만 쓴다."""
+    out: dict[str, str] = {}
+    dup: set[str] = set()
+    for cp in checkpoints:
+        for j, k in enumerate(checkpoint_keys(cp)):
+            if j == 0:
+                out[k] = cp
+            elif k in out and out[k] != cp:
+                dup.add(k)
+            else:
+                out.setdefault(k, cp)
+    for k in dup:
+        if not any(k == checkpoint_keys(cp)[0] for cp in checkpoints):
+            out.pop(k, None)
+    return out
+
+
 def pick_cli_asset(names: list[str]) -> list[str]:
     """GitHub 배포에서 Apple Silicon용 명령줄 도구 압축 파일만 고른다 (앱 dmg는 받지 않음)."""
     return [CLI_ASSET] if CLI_ASSET in names else []
@@ -105,6 +156,19 @@ class UzuLauncher(Launcher):
             return [InstallPlan("Homebrew로 제거", [CommandStep([str(brew), "uninstall", "--cask", "mirai"],
                                                               "brew uninstall --cask mirai")])]
         return []
+
+    def catalog(self, status: LauncherStatus) -> dict[str, str]:
+        """설치된 mirai가 받을 수 있는 모델: {저장소 열쇠: 체크포인트 ID}. 못 읽으면 빈 dict."""
+        if not (status and status.installed and status.path):
+            return {}
+        from concurrent.futures import ThreadPoolExecutor
+        exe = str(status.path)
+        models = parse_table_ids(run_capture([exe, "list-models"], timeout=30) or "")
+        if not models:
+            return {}
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            outs = list(ex.map(lambda mid: run_capture([exe, "list-checkpoints", mid], timeout=30) or "", models))
+        return build_catalog([cp for o in outs for cp in parse_table_ids(o)])
 
     def pull_plan(self, status: LauncherStatus, model: str) -> InstallPlan:
         """모델 받기: mirai는 받기 전용 명령이 없어서, 짧은 질문을 한 번 보내 받기+확인을 같이 한다."""

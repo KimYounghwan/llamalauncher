@@ -36,6 +36,15 @@
   ],
   "versions": [
     {
+      "version": "1.0.14",
+      "date": "2026-12-06",
+      "changes": [
+        "고침: 모델 찾기에서 uzu 모델을 받을 때 'Model not found'가 나던 문제 — 설치된 uzu(mirai)가 모르는 모델(새로 올라온 저장소)이었어요",
+        "설치된 uzu가 받을 수 있는 모델 목록을 읽어서, 모르는 모델은 '⛔ uzu 업데이트 필요'로 표시하고 받기 버튼을 막아요",
+        "uzu로 받을 때 저장소 이름 대신 mirai의 정확한 체크포인트 ID(예: alibaba:qwen3.5:0.8b:mirai:mirai-m:4)를 넘겨요"
+      ]
+    },
+    {
       "version": "1.0.13",
       "date": "2026-12-06",
       "changes": [

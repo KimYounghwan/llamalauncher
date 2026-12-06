@@ -79,6 +79,8 @@ class BrowseTab(QWidget):
         self.fmt = settings.hf_format or "gguf"
         self.ollama_available = False
         self.uzu_available = False
+        self.uzu_catalog: Optional[dict] = None   # 설치된 uzu가 받을 수 있는 모델 (저장소 열쇠 → 체크포인트). None: 아직 모름
+        self.uzu_version = ""
         self._want_hint = ""            # 직접 입력에 들어 있던 파일·양자화
         self._summary_orig = ""
         self._summary_ko = ""
@@ -387,6 +389,7 @@ class BrowseTab(QWidget):
                     it.setTextAlignment(Qt.AlignCenter)
                 self.table.setItem(row, col, it)
         self.table.resizeRowsToContents()
+        self._mark_uzu_rows()
         if models:
             self.status_lbl.setText(f"{len(models)}개 모델 · 🛠 도구 호출  👁 이미지 이해  🔒 로그인 필요 · ✔ 검증된 제작자")
             self.table.selectRow(0)
@@ -584,8 +587,12 @@ class BrowseTab(QWidget):
                     "uzu": "uzu 모델"}.get(self.fmt, "모델")
             self.d_summary.append(f"\n⚠️ 이 저장소에는 받을 수 있는 {what}이 없어요.")
         elif self.fmt == "uzu":
-            self.d_summary.append("\nℹ️ uzu 모델은 uzu(mirai)가 직접 받아 ~/.cache/mirai 에 저장해요. "
-                                  "[⬇️ 받기]를 누르면 [런처] 탭에서 받는 과정이 보여요.")
+            if self._uzu_checkpoint(m.id) is None and self.uzu_catalog is not None:
+                self.d_summary.append(f"\n⚠️ 설치된 uzu({self.uzu_version or '현재 버전'})는 이 모델을 아직 몰라요 "
+                                      "(받으면 'Model not found'). [런처] 탭에서 uzu를 업데이트하면 받을 수 있을지도 몰라요.")
+            else:
+                self.d_summary.append("\nℹ️ uzu 모델은 uzu(mirai)가 직접 받아 ~/.cache/mirai 에 저장해요. "
+                                      "[⬇️ 받기]를 누르면 [런처] 탭에서 받는 과정이 보여요.")
         elif self.fmt != "gguf":
             self.d_summary.append("\nℹ️ 이 형식은 저장소의 모델 폴더 전체(설정·토크나이저 포함)를 받아요.")
         self._update_download_btn()
@@ -623,6 +630,39 @@ class BrowseTab(QWidget):
             if p:
                 self.run_requested.emit(p)
 
+    def _uzu_checkpoint(self, repo: str) -> Optional[str]:
+        """uzu로 받을 때 넘길 ID. 목록을 아직 모르면 저장소 이름 그대로, 목록에 없으면 None."""
+        if self.uzu_catalog is None:
+            return repo
+        from ..core.launchers.uzu import repo_key
+        return self.uzu_catalog.get(repo_key(repo))
+
+    def set_uzu_catalog(self, catalog: Optional[dict], version: str = "") -> None:
+        self.uzu_catalog = catalog if catalog else None   # 비어 있으면(읽기 실패) 막지 않는다
+        self.uzu_version = version
+        if self.fmt == "uzu" and self.models:
+            self._mark_uzu_rows()
+            self._update_download_btn()
+
+    def _mark_uzu_rows(self) -> None:
+        if self.fmt != "uzu" or self.uzu_catalog is None:
+            return
+        for row in range(self.table.rowCount()):
+            it = self.table.item(row, 0)
+            if it is None:
+                continue
+            idx = it.data(Qt.UserRole)
+            if not isinstance(idx, int) or not 0 <= idx < len(self.models):
+                continue
+            ok = self._uzu_checkpoint(self.models[idx].id) is not None
+            first = it.text().split("\n", 1)
+            label = first[0].replace("  ⛔ uzu 업데이트 필요", "")
+            if not ok:
+                label += "  ⛔ uzu 업데이트 필요"
+            it.setText(label + ("\n" + first[1] if len(first) > 1 else ""))
+            it.setToolTip(it.toolTip().split("\n⛔")[0] + ("" if ok else
+                          f"\n⛔ 설치된 uzu({self.uzu_version})가 모르는 모델이에요. 받으면 'Model not found'가 나요."))
+
     def _selected_quant(self) -> Optional[QuantFile]:
         rows = self.f_table.selectionModel().selectedRows() if self.files else []
         return self.files.quants[rows[0].row()] if rows else None
@@ -630,6 +670,10 @@ class BrowseTab(QWidget):
     def _update_download_btn(self) -> None:
         q = self._selected_quant()
         self.dl_btn.setEnabled(q is not None)
+        if self.fmt == "uzu" and self.current is not None and self._uzu_checkpoint(self.current.id) is None:
+            for b in (self.dl_btn, self.rec_btn):
+                b.setEnabled(False)
+                b.setToolTip(f"설치된 uzu({self.uzu_version})가 이 모델을 몰라요. [런처] 탭에서 uzu를 업데이트해 주세요.")
         local = self.local_path_for(self.current.id, q) if (q is not None and self.current) else None
         self.run_btn.setVisible(bool(local))
         self.dl_btn.setText("⬇ 다시 받기" if local else "⬇ 선택한 파일 받기")
@@ -654,7 +698,9 @@ class BrowseTab(QWidget):
 
     def _download_recommended(self) -> None:
         if self.fmt == "uzu" and self.current:
-            self.uzu_pull_requested.emit(self.current.id)
+            cp = self._uzu_checkpoint(self.current.id)
+            if cp:
+                self.uzu_pull_requested.emit(cp)
             return
         if not (self.files and self.current and self.system):
             return
@@ -667,6 +713,8 @@ class BrowseTab(QWidget):
     def _download_selected(self) -> None:
         q = self._selected_quant()
         if q and self.current and self.fmt == "uzu":
-            self.uzu_pull_requested.emit(self.current.id)
+            cp = self._uzu_checkpoint(self.current.id)
+            if cp:
+                self.uzu_pull_requested.emit(cp)
         elif q and self.current:
             self.download_requested.emit(self.current, q, self._mmproj_choice())

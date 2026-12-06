@@ -248,6 +248,7 @@ class MainWindow(QMainWindow):
         self.browse.set_format_options(opts)
         self.browse.ollama_available = bool(getattr(statuses.get("ollama"), "installed", False))
         self.browse.uzu_available = bool(getattr(statuses.get("uzu"), "installed", False))
+        self._refresh_uzu_catalog(statuses.get("uzu"))
         self.browse._update_download_btn()
         st = statuses.get(self.server.launcher.id)
         cur = self.server.launcher_status
@@ -344,6 +345,18 @@ class MainWindow(QMainWindow):
                            note="Ollama 앱(또는 ollama serve)이 켜져 있어야 해요. 받은 모델은 Ollama의 저장소에 들어가요.")
         self.tabs.setCurrentIndex(self.launchers_index)
         self.launchers.run_plan(by_id("ollama"), plan, "받기")
+
+    def _refresh_uzu_catalog(self, st) -> None:
+        """설치된 uzu가 받을 수 있는 모델 목록을 읽어 모델 찾기에 알려 준다 (버전이 바뀔 때만)."""
+        key = (str(getattr(st, "path", "")), getattr(st, "version", ""))
+        if not (st and st.installed) or key == getattr(self, "_uzu_catalog_key", None):
+            return
+        self._uzu_catalog_key = key
+        from ..core.launchers import by_id
+        from .workers import run_in_background
+        launcher = by_id("uzu")
+        run_in_background(lambda: launcher.catalog(st),
+                          lambda cat: self.browse.set_uzu_catalog(cat, st.version), lambda e: None)
 
     def _uzu_pull(self, repo: str) -> None:
         from ..core.launchers import by_id
