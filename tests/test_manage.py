@@ -121,6 +121,7 @@ def test_version_in_status_bar_and_about(qapp, tmp_path, monkeypatch):
     w = MainWindow(Settings(models_dir=str(tmp_path / "m"), first_run_done=True, last_seen_version="1.0.0"))
     try:
         assert w.version_lbl.text() == f"라마런처 v{__version__}"
+        assert f"v{__version__}" in w.windowTitle()
         assert "업데이트" in w.statusBar().currentMessage() and w.settings.last_seen_version == __version__
         titles = [a.text() for m in w.menuBar().actions() for a in m.menu().actions()]
         assert "앱 소개…" in titles and "✨ 추가된 기능…" in titles

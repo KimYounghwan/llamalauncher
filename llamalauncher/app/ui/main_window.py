@@ -58,7 +58,8 @@ class MainWindow(QMainWindow):
     def __init__(self, settings: Settings):
         super().__init__()
         self.settings = settings
-        self.setWindowTitle("라마런처 (LlamaLauncher)")
+        from .. import __version__ as _ver
+        self.setWindowTitle(f"라마런처 v{_ver} (LlamaLauncher)")
         self.resize(1200, 860)
         self.setStyleSheet(STYLE)
 
@@ -175,7 +176,10 @@ class MainWindow(QMainWindow):
         from .. import __version__
         from .about import changes_since
         self.version_lbl = QLabel(f"라마런처 v{__version__}")
-        self.version_lbl.setObjectName("hint")
+        self.version_lbl.setObjectName("versionBadge")
+        # 눈에 잘 띄게: 진한 글씨 + 테두리 (밝은·어두운 테마 모두 palette 색을 따름)
+        self.version_lbl.setStyleSheet("QLabel#versionBadge { font-weight: 600; padding: 2px 10px; margin: 2px 6px;"
+                                       " border: 1px solid palette(mid); border-radius: 9px; }")
         self.version_lbl.setToolTip("눌러서 추가된 기능 보기")
         self.version_lbl.setCursor(Qt.PointingHandCursor)
         self.version_lbl.mousePressEvent = lambda _e: self._about(1)
