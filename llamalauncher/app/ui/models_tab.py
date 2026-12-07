@@ -20,6 +20,7 @@ from ..core import model_library as lib
 from ..core.hardware import SystemInfo, format_bytes
 from ..core.recommender import Fit, ModelSpec, assess_fit
 from ..core.settings import Settings
+from .repo_info import RepoInfoPanel
 from .workers import run_in_background
 
 FIT_CTX = 8192  # 모델 찾기 탭과 같은 기준
@@ -59,7 +60,7 @@ class ModelsTab(QWidget):
     run_model = Signal(str, object)   # 모델 경로, 비전 파일 경로(없으면 None)
     models_changed = Signal()
 
-    def __init__(self, settings: Settings, save_settings: Callable[[], None]):
+    def __init__(self, settings: Settings, save_settings: Callable[[], None], client=None):
         super().__init__()
         self.settings = settings
         self.save_settings = save_settings
@@ -155,6 +156,8 @@ class ModelsTab(QWidget):
         self.detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.detail.setAlignment(Qt.AlignTop | Qt.AlignLeft)
         rv.addWidget(self.detail, 1)
+        self.info = RepoInfoPanel(settings, save_settings, client, summary_height=180)
+        rv.addWidget(self.info)
         self.run_btn = QPushButton("▶ 서버에서 실행")
         self.run_btn.setObjectName("primary")
         self.run_btn.clicked.connect(self._run)
@@ -360,6 +363,7 @@ class ModelsTab(QWidget):
         sel = self.selected_models()
         if len(sel) > 1:
             self._update_buttons(None)
+            self.info.clear()
             n_del = sum(1 for m in sel if m.deletable)
             self.delete_btn.setEnabled(n_del > 0)
             self.delete_btn.setText(f"🗑 {n_del}개 파일 삭제")
@@ -371,7 +375,12 @@ class ModelsTab(QWidget):
         self._update_buttons(m)
         if not m:
             self.detail.setText("왼쪽 목록에서 모델을 고르면 자세한 정보가 나와요.")
+            self.info.clear()
             return
+        if m.repo:
+            self.info.show_repo(m.repo)
+        else:
+            self.info.clear()
         e = html.escape
         rows = [f"<h3 style='margin:0'>{e(self.display_name_for(str(m.path)))}</h3>"]
         info = m.info

@@ -17,6 +17,7 @@ from ..core.hardware import format_bytes
 from ..core.hf_client import HFModel, QuantFile
 from ..core.secrets_store import get_hf_token, set_hf_token
 from ..core.settings import Settings, config_dir
+from .repo_info import RepoInfoPanel, open_hf_page
 
 COLS = ["모델", "상태", "진행률", "속도", "남은 시간", ""]
 
@@ -33,7 +34,7 @@ class DownloadsTab(QWidget):
     active_count_changed = Signal(int)
     token_changed = Signal(object)     # 새 토큰 (없으면 None)
 
-    def __init__(self, settings: Settings, save_settings):
+    def __init__(self, settings: Settings, save_settings, client=None):
         super().__init__()
         self.settings = settings
         self.save_settings = save_settings
@@ -85,7 +86,10 @@ class DownloadsTab(QWidget):
         self.table.setHorizontalHeaderLabels(COLS)
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setSelectionMode(QAbstractItemView.NoSelection)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.itemSelectionChanged.connect(self._on_select)
+        self.table.cellDoubleClicked.connect(self._on_double_click)
         h = self.table.horizontalHeader()
         h.setSectionResizeMode(0, QHeaderView.Stretch)
         h.setSectionResizeMode(2, QHeaderView.Stretch)
@@ -93,6 +97,11 @@ class DownloadsTab(QWidget):
             h.setSectionResizeMode(i, QHeaderView.ResizeToContents)
         h.setSectionResizeMode(5, QHeaderView.ResizeToContents)
         root.addWidget(self.table, 1)
+        self.click_hint = QLabel("💡 모델을 누르면 아래에 요약 정보가 나오고, 두 번 누르면 허깅페이스 페이지가 열려요.")
+        self.click_hint.setObjectName("hint")
+        root.addWidget(self.click_hint)
+        self.info = RepoInfoPanel(settings, save_settings, client)
+        root.addWidget(self.info)
 
         self.empty_lbl = QLabel("아직 받은 모델이 없어요. [🔍 모델 찾기] 탭에서 모델을 골라 보세요.")
         self.empty_lbl.setObjectName("hint")
@@ -114,6 +123,7 @@ class DownloadsTab(QWidget):
         for item in self.manager.items.values():
             self._ensure_row(item)
         self._flush_all()
+        self.click_hint.setVisible(bool(self._rows))
 
     # ------------------------------------------------------------------ 외부에서 호출
     def enqueue(self, model: HFModel, quant: QuantFile, mmproj: Optional[QuantFile],
@@ -153,7 +163,7 @@ class DownloadsTab(QWidget):
         self.table.insertRow(row)
         self._rows[item.id] = row
         name = QTableWidgetItem(f"{item.display_name}\n{item.repo}")
-        name.setToolTip(f"{item.repo}\n저장 위치: {item.dest_dir}\n파일: " + ", ".join(f.filename for f in item.files))
+        name.setToolTip(f"{item.repo}\n(누르면 요약, 두 번 누르면 허깅페이스 페이지)\n저장 위치: {item.dest_dir}\n파일: " + ", ".join(f.filename for f in item.files))
         self.table.setItem(row, 0, name)
         for col in (1, 3, 4):
             it = QTableWidgetItem("")
@@ -188,6 +198,7 @@ class DownloadsTab(QWidget):
         self.table.setCellWidget(row, 5, btns)
         self.table.setRowHeight(row, 48)
         self.empty_lbl.hide()
+        self.click_hint.show()
 
     def _on_item_updated(self, item: DownloadItem) -> None:
         self._dirty.add(item.id)
@@ -262,6 +273,29 @@ class DownloadsTab(QWidget):
             if r > row:
                 self._rows[k] = r - 1
         self.empty_lbl.setVisible(not self._rows)
+        self.click_hint.setVisible(bool(self._rows))
+        self._on_select()
+
+    # ------------------------------------------------------------------ 요약·허깅페이스 페이지
+    def _item_at(self, row: int) -> Optional[DownloadItem]:
+        item_id = next((k for k, r in self._rows.items() if r == row), None)
+        return self.manager.items.get(item_id) if item_id else None
+
+    def _on_select(self) -> None:
+        rows = self.table.selectionModel().selectedRows()
+        item = self._item_at(rows[0].row()) if rows else None
+        if not item:
+            self.info.clear()
+            return
+        sub = f"{item.display_name} · {item.status.label} · {format_bytes(item.total)}"
+        if item.status == Status.DONE:
+            sub += f" · {item.main_path}"
+        self.info.show_repo(item.repo, sub)
+
+    def _on_double_click(self, row: int, col: int) -> None:
+        item = self._item_at(row)
+        if item:
+            open_hf_page(item.repo)
 
     # ------------------------------------------------------------------ 버튼 동작
     def _toggle(self, item_id: str) -> None:
