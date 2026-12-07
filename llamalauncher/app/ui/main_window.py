@@ -107,6 +107,7 @@ class MainWindow(QMainWindow):
         self.browse.local_path_for = self._local_path_for
         self.downloads.auto_run.connect(self._run_and_start)
         self.server.redownload_requested.connect(self._redownload)
+        self.server.update_engine_requested.connect(self._update_engine)
         self.server.open_chat.connect(lambda: self.tabs.setCurrentIndex(self.chat_index))
         self.downloads.in_use = lambda p: self.server.controller.is_active and self.server.running.get("model_path") == p
         self.downloads.files_deleted.connect(self._on_download_files_deleted)
@@ -328,6 +329,20 @@ class MainWindow(QMainWindow):
     def _use_engine(self, launcher_id: str) -> None:
         self.server.set_engine(launcher_id)
         self.tabs.setCurrentIndex(self.server_index)
+
+    def _update_engine(self, launcher_id: str) -> None:
+        """모델이 엔진보다 새로워서 실행이 안 될 때: 런처 탭에서 엔진을 업데이트한다."""
+        from ..core.launchers import by_id
+        launcher = by_id(launcher_id)
+        st = self.launchers.statuses.get(launcher_id)
+        plans = launcher.update_plans(self.launchers.system, st) if st and st.installed else []
+        self.tabs.setCurrentIndex(self.launchers_index)
+        if not plans:
+            QMessageBox.information(self, f"{launcher.name} 업데이트",
+                                    f"{launcher.name}을(를) 자동으로 업데이트할 수 없는 설치예요. "
+                                    "[런처] 탭에서 다시 설치하거나 직접 최신 버전으로 올려 주세요.")
+            return
+        self.launchers.run_plan(launcher, plans[0], "업데이트")
 
     def _find_models_for(self, fmt: str) -> None:
         self.browse.set_format("gguf" if fmt == "ollama" else fmt)

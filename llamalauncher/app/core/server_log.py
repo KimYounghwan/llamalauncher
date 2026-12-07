@@ -38,6 +38,13 @@ def parse_speed(line: str) -> Optional[SpeedSample]:
         return None
 
 
+# 모델이 엔진보다 새로워서 생기는 오류 (파일은 멀쩡하고, 엔진을 업데이트하면 고쳐짐)
+_ENGINE_TOO_OLD = ("unknown model architecture", "unknown architecture", "unknown pre-tokenizer",
+                   "unknown tokenizer", "unsupported tokenizer", "unknown vocab type", "unknown projector type",
+                   "unsupported projector", "unknown ggml type", "invalid ggml type", "unsupported model architecture")
+_UNKNOWN_NAME_RE = re.compile(r"unknown (?:model architecture|pre-tokenizer type|projector type|tokenizer[^:]*):\s*'([^']+)'",
+                              re.I)
+
 _HINTS: list[tuple[tuple[str, ...], str]] = [
     (("out of memory", "failed to allocate", "unable to allocate", "cudamalloc failed",
       "insufficient memory", "failed to create context", "kiogpucommandbuffercallbackerroroutofmemory"),
@@ -45,8 +52,9 @@ _HINTS: list[tuple[tuple[str, ...], str]] = [
      "[🪄 자동 설정]을 누르면 안전한 값으로 맞춰 드려요."),
     (("couldn't bind", "address already in use", "failed to bind", "bind failed"),
      "포트가 이미 사용 중이에요. 다른 프로그램(또는 이미 실행 중인 서버)이 같은 포트를 쓰고 있어요. 포트 번호를 바꿔 보세요."),
-    (("unknown model architecture", "unknown architecture"),
-     "설치된 llama.cpp가 이 모델 종류를 아직 지원하지 않아요. llama.cpp를 최신 버전으로 업데이트해 보세요."),
+    (_ENGINE_TOO_OLD,
+     "모델 파일은 멀쩡해요. 설치된 llama.cpp가 이 모델 종류를 아직 몰라요 (새로 나온 모델이에요). "
+     "[🔄 llama.cpp 업데이트]를 눌러 최신 버전으로 올린 뒤 다시 시작해 보세요. 다시 받을 필요는 없어요."),
     (("failed to load model", "error loading model", "invalid magic", "gguf_init_from_file", "tensor data is not within"),
      "모델 파일을 열 수 없어요. 다운로드가 덜 됐거나 손상된 파일일 수 있어요. 다시 받아 보세요."),
     (("invalid argument", "unknown argument", "error: invalid", "unrecognized option"),
@@ -62,7 +70,7 @@ _FILE_BROKEN = ("invalid magic", "gguf_init_from_file", "tensor data is not with
                 "failed to load model", "error loading model", "safetensors_rust.safetensorerror",
                 "header too large", "incomplete metadata", "invalid header")
 # 파일은 멀쩡하고 엔진·설정 문제인 경우 (다시 받아도 소용없음)
-_NOT_FILE = ("unknown model architecture", "unknown architecture", "out of memory", "failed to allocate",
+_NOT_FILE = _ENGINE_TOO_OLD + ("out of memory", "failed to allocate",
              "unable to allocate", "insufficient memory", "address already in use", "couldn't bind")
 
 
@@ -70,6 +78,21 @@ def is_model_file_error(lines: list[str]) -> bool:
     """최근 로그로 보아 모델 파일을 다시 받으면 고쳐질 오류인지."""
     text = "\n".join(lines).lower()
     return any(k in text for k in _FILE_BROKEN) and not any(k in text for k in _NOT_FILE)
+
+
+def is_engine_too_old(lines: list[str]) -> bool:
+    """모델이 설치된 엔진보다 새로워서 못 여는 경우인지 (엔진 업데이트가 답)."""
+    text = "\n".join(lines).lower()
+    return any(k in text for k in _ENGINE_TOO_OLD)
+
+
+def unknown_model_kind(lines: list[str]) -> str:
+    """엔진이 모른다고 한 모델 종류 이름 (예: qwen4). 없으면 빈 문자열."""
+    for line in reversed(lines):
+        m = _UNKNOWN_NAME_RE.search(line)
+        if m:
+            return m.group(1)
+    return ""
 
 
 def explain_error(lines: list[str]) -> Optional[str]:

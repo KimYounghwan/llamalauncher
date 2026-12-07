@@ -73,6 +73,7 @@ class ServerTab(QWidget):
     server_state_changed = Signal(object)
     model_file_picked = Signal(str)  # [파일 선택…]으로 직접 고른 모델 (내 모델 목록에 추가용)
     open_launchers = Signal()        # 런처 탭으로 가기 (엔진이 설치되지 않았을 때)
+    update_engine_requested = Signal(str)  # 모델이 엔진보다 새로울 때 → 엔진 업데이트 (런처 id)
     redownload_requested = Signal(str)   # 모델 파일이 손상된 것 같을 때 → 다시 받기 (모델 경로)
     open_chat = Signal()                 # 웹 화면이 없는 엔진: 채팅 테스트 탭으로
 
@@ -406,6 +407,11 @@ class ServerTab(QWidget):
         self.redl_btn.clicked.connect(lambda: self._failed_model and self.redownload_requested.emit(self._failed_model))
         self.redl_btn.hide()
         lay.addWidget(self.redl_btn)
+        self.upd_btn = QPushButton("🔄 엔진 업데이트")
+        self.upd_btn.setObjectName("primary")
+        self.upd_btn.clicked.connect(lambda: self.update_engine_requested.emit(self.running.get("engine") or self.launcher.id))
+        self.upd_btn.hide()
+        lay.addWidget(self.upd_btn)
 
         btns = QHBoxLayout()
         self.start_btn = QPushButton("▶  서버 시작")
@@ -969,6 +975,7 @@ class ServerTab(QWidget):
             return
         self.hint_lbl.hide()
         self.redl_btn.hide()
+        self.upd_btn.hide()
         self._failed_model = None
         self.gen_lbl.setText("답변 생성 속도: —")
         self.prompt_lbl.setText("입력 처리 속도: —")
@@ -1024,6 +1031,14 @@ class ServerTab(QWidget):
 
     # ------------------------------------------------------------------ 상태 표시
     def _on_state(self, state: ServerState) -> None:
+        if state == ServerState.ERROR and server_log.is_engine_too_old(self.controller.recent_lines()):
+            # 파일은 멀쩡하다: 다시 받으라고 하지 않고 엔진 업데이트를 권한다
+            kind = server_log.unknown_model_kind(self.controller.recent_lines())
+            name = self.running.get("engine_name") or self.launcher.name
+            self.upd_btn.setText(f"🔄 {name} 업데이트")
+            self.upd_btn.setToolTip(f"설치된 {name}이(가) 이 모델" + (f"({kind})" if kind else "") +
+                                    "을(를) 아직 몰라요. 최신 버전으로 올린 뒤 다시 시작하세요.")
+            self.upd_btn.show()
         if state == ServerState.ERROR and self.running.get("model_path") and \
                 server_log.is_model_file_error(self.controller.recent_lines()) and \
                 self._failed_model != self.running["model_path"]:

@@ -171,3 +171,63 @@ def test_web_ui_button_per_engine(qapp, tmp_path, monkeypatch):
     assert opened
     srv.controller.state = ServerState.STOPPED
     w.close()
+
+
+# ---------------------------------------------------------------- 엔진이 모르는 새 모델 (파일은 멀쩡)
+QWEN4_LOG = [
+    "llama_model_loader: - kv   0: general.architecture str = qwen4exp",
+    "E llama_model_load: error loading model: error loading model vocabulary: unknown pre-tokenizer type: 'qwen4'",
+    "E llama_model_load_from_file_impl: failed to load model",
+    "E srv    load_model: failed to load model, '/m/Qwen4-35B-A3B-Uncensored-AD-IQ2_XS.gguf'",
+    "E srv  server_run_i: exiting due to model loading error",
+]
+
+
+def test_new_model_is_not_a_broken_file():
+    # 예전에는 'failed to load model'만 보고 손상된 파일이라며 24GB를 지우고 다시 받게 했다
+    assert not server_log.is_model_file_error(QWEN4_LOG)
+    assert server_log.is_engine_too_old(QWEN4_LOG)
+    assert server_log.unknown_model_kind(QWEN4_LOG) == "qwen4"
+    hint = server_log.explain_error(QWEN4_LOG)
+    assert "업데이트" in hint and "다시 받을 필요는 없어요" in hint
+    arch = ["E llama_model_load: error loading model: error loading model architecture: unknown model architecture: 'qwen9'"]
+    assert server_log.unknown_model_kind(arch) == "qwen9" and not server_log.is_model_file_error(arch)
+    # 진짜 손상은 그대로 다시 받기
+    broken = ["gguf_init_from_file: invalid magic characters", "failed to load model"]
+    assert server_log.is_model_file_error(broken) and not server_log.is_engine_too_old(broken)
+
+
+def test_server_tab_offers_engine_update_not_redownload(qapp, tmp_path, monkeypatch):
+    from llamalauncher.app.core.server import ServerState
+    from tests.test_manage import _window
+    w = _window(qapp, tmp_path, monkeypatch)
+    srv = w.server
+    asked, updates = [], []
+    monkeypatch.setattr(w, "_redownload", lambda p: asked.append(p))
+    srv.redownload_requested.disconnect()
+    srv.redownload_requested.connect(w._redownload)
+    srv.update_engine_requested.disconnect()
+    srv.update_engine_requested.connect(updates.append)
+    srv.running = {"model_path": "/m/q4.gguf", "engine": "llamacpp", "engine_name": "llama.cpp"}
+    monkeypatch.setattr(srv.controller, "recent_lines", lambda: QWEN4_LOG)
+    srv._on_state(ServerState.ERROR)
+    for _ in range(5):
+        qapp.processEvents()
+    assert asked == [] and srv.redl_btn.isHidden()          # 멀쩡한 파일을 지우고 다시 받게 하지 않는다
+    assert not srv.upd_btn.isHidden() and "llama.cpp" in srv.upd_btn.text() and "qwen4" in srv.upd_btn.toolTip()
+    srv.upd_btn.click()
+    assert updates == ["llamacpp"]
+    w.close()
+
+
+def test_update_engine_runs_update_plan(qapp, tmp_path, monkeypatch):
+    from llamalauncher.app.core.launchers.base import LauncherStatus
+    from tests.test_manage import _window
+    w = _window(qapp, tmp_path, monkeypatch)
+    w.launchers.statuses["llamacpp"] = LauncherStatus(installed=True, path=Path("/opt/homebrew/bin/llama-server"))
+    ran = []
+    monkeypatch.setattr(w.launchers, "run_plan", lambda l, plan, verb: ran.append((l.id, plan.label, verb)))
+    monkeypatch.setattr("llamalauncher.app.core.launchers.llamacpp.has_brew", lambda: Path("/opt/homebrew/bin/brew"))
+    w._update_engine("llamacpp")
+    assert ran == [("llamacpp", "Homebrew로 업데이트", "업데이트")] and w.tabs.currentIndex() == w.launchers_index
+    w.close()

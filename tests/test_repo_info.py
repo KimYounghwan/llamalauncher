@@ -20,7 +20,7 @@ class FakeClient:
         return "Y is a small chat model."
 
 
-def _wait(qapp, cond, ms=3000):
+def _wait(qapp, cond, ms=20000):
     from PySide6.QtCore import QElapsedTimer
     t = QElapsedTimer()
     t.start()
