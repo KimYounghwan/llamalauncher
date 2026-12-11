@@ -5,8 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import Qt, QTimer, QUrl
-from PySide6.QtGui import QAction, QActionGroup, QDesktopServices
+from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
+from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QPalette
 from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QMessageBox, QTabWidget
 
 from ..core.hf_client import HFClient, HFModel, QuantFile
@@ -63,6 +63,14 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"라마런처 v{_ver} (LlamaLauncher)")
         self.resize(1200, 860)
         self.setStyleSheet(STYLE)
+        # 스타일시트의 palette(...) 색은 적용할 때 한 번만 계산된다. 화면 모드(밝게↔어둡게)가 바뀌면
+        # 다시 적용해야 카드 배경이 새 글자색과 맞는다 (안 하면 어두운 카드에 검은 글씨가 남는다).
+        self._palette_key = self._current_palette_key()
+        self._restyle_timer = QTimer(self, singleShot=True, interval=0)
+        self._restyle_timer.timeout.connect(self._restyle_if_needed)
+        hints = QApplication.styleHints()
+        if hasattr(hints, "colorSchemeChanged"):
+            hints.colorSchemeChanged.connect(lambda *_: self._restyle_timer.start())
 
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
@@ -164,7 +172,28 @@ class MainWindow(QMainWindow):
         self.settings.theme = mode
         self.save_settings()
         apply_theme(QApplication.instance(), mode)
+        self._restyle_if_needed()
+
+    # ---- 화면 모드가 바뀌면 스타일 다시 적용
+    @staticmethod
+    def _current_palette_key() -> tuple:
+        pal = QApplication.palette()
+        return tuple(pal.color(r).rgba() for r in (QPalette.Window, QPalette.WindowText, QPalette.Base,
+                                                    QPalette.Text, QPalette.PlaceholderText, QPalette.Mid))
+
+    def _restyle_if_needed(self) -> None:
+        key = self._current_palette_key()
+        if key == self._palette_key:
+            return
+        self._palette_key = key
+        self.setStyleSheet("")
+        self.setStyleSheet(STYLE)
         self.chat._render()
+
+    def changeEvent(self, event) -> None:
+        if event.type() in (QEvent.ApplicationPaletteChange, QEvent.PaletteChange, QEvent.ThemeChange):
+            self._restyle_timer.start()
+        super().changeEvent(event)
 
     def show_wizard(self) -> None:
         from .wizard import SetupWizard
