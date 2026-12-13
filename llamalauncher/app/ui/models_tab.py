@@ -20,6 +20,8 @@ from ..core import model_library as lib
 from ..core.hardware import SystemInfo, format_bytes
 from ..core.recommender import Fit, ModelSpec, assess_fit
 from ..core.settings import Settings
+from ..core import drive_sync
+from .drive_dialog import DriveDialog, drive_folder, run_copy
 from .repo_info import RepoInfoPanel
 from .workers import run_in_background
 
@@ -99,11 +101,14 @@ class ModelsTab(QWidget):
         self.external_chk.toggled.connect(self._toggle_external)
         self.refresh_btn = QPushButton("🔄 새로고침")
         self.refresh_btn.clicked.connect(self.refresh)
+        self.drive_btn = QPushButton("☁️ 구글 드라이브…")
+        self.drive_btn.setToolTip("구글 드라이브에 저장해 둔 모델을 보고 이 컴퓨터로 가져와요.")
+        self.drive_btn.clicked.connect(self.open_drive)
         self.filter_edit = QLineEdit()
         self.filter_edit.setPlaceholderText("🔎 목록에서 찾기")
         self.filter_edit.setClearButtonEnabled(True)
         self.filter_edit.textChanged.connect(self._apply_filter)
-        for w in (self.add_btn, self.folder_btn, self.folders_menu_btn, self.external_chk):
+        for w in (self.add_btn, self.folder_btn, self.folders_menu_btn, self.drive_btn, self.external_chk):
             bar.addWidget(w)
         bar.addStretch(1)
         bar.addWidget(self.filter_edit)
@@ -171,7 +176,10 @@ class ModelsTab(QWidget):
         self.forget_btn.clicked.connect(self._forget)
         self.delete_btn = QPushButton("🗑 파일 삭제")
         self.delete_btn.clicked.connect(self._delete)
-        for b in (self.run_btn, self.reveal_btn, self.rename_btn, self.forget_btn, self.delete_btn):
+        self.save_drive_btn = QPushButton("☁️ 구글 드라이브에 저장")
+        self.save_drive_btn.clicked.connect(self.save_to_drive)
+        for b in (self.run_btn, self.reveal_btn, self.rename_btn, self.save_drive_btn, self.forget_btn,
+                  self.delete_btn):
             rv.addWidget(b)
         split.addWidget(right)
         split.setSizes([760, 380])
@@ -448,6 +456,10 @@ class ModelsTab(QWidget):
         self.forget_btn.setVisible(has and m.source in (lib.Source.ADDED, lib.Source.FOLDER))
         self.delete_btn.setEnabled(has and m.deletable)
         self.delete_btn.setToolTip("모델 파일을 디스크에서 완전히 지워요 (휴지통에 남지 않아요). 단축키: Delete")
+        why = drive_sync.UNSUPPORTED.get(m.source) if has else None
+        self.save_drive_btn.setEnabled(has and not why)
+        self.save_drive_btn.setToolTip(why or "구글 드라이브 폴더로 복사해요 (비전 파일·분할 조각 포함). "
+                                       "원본은 그대로 두고, 올리기는 드라이브 앱이 해요.")
 
     # ------------------------------------------------------------------ 동작
     def add_file(self, path: str, quiet: bool = True) -> None:
@@ -612,6 +624,63 @@ class ModelsTab(QWidget):
             QMessageBox.warning(self, "일부 삭제 실패", "다음 모델을 지우지 못했어요:\n\n" + "\n".join(failed))
         self.refresh()
 
+    # ------------------------------------------------------------------ 구글 드라이브
+    def open_drive(self) -> None:
+        dlg = DriveDialog(self.settings, self.save_settings, self)
+        dlg.imported.connect(lambda _p: self.refresh())
+        dlg.exec()
+
+    def save_to_drive(self) -> None:
+        targets = [m for m in self.selected_models() if m.source not in drive_sync.UNSUPPORTED]
+        if not targets:
+            return
+        folder = drive_folder(self, self.settings, self.save_settings)
+        if not folder:
+            return
+        names = [self.display_name_for(str(m.path)) for m in targets]
+        total = sum(lib.size_on_disk([p for p, _ in self._drive_files(m)]) for m in targets)
+        saved = [n for m, n in zip(targets, names) if drive_sync.find_saved(m, folder)]
+        msg = (f"{len(targets)}개 모델({format_bytes(total)})을 구글 드라이브 폴더로 복사할까요?\n\n"
+               + "\n".join(f"• {n}" for n in names[:10]) + (f"\n… 외 {len(names) - 10}개" if len(names) > 10 else "")
+               + f"\n\n저장할 곳: {folder}\n원본은 그대로 둬요. 복사가 끝나면 드라이브 앱이 올려요"
+               " (큰 모델은 올리는 데 오래 걸려요).")
+        if saved:
+            msg += "\n\n이미 저장된 모델은 내용을 확인하고 바뀐 파일만 다시 복사해요: " + ", ".join(saved)
+        if QMessageBox.question(self, "구글 드라이브에 저장", msg) != QMessageBox.Yes:
+            return
+
+        def work(progress, cancelled):
+            done_bytes = [0]
+            out = []
+            for m, n in zip(targets, names):
+                base = done_bytes[0]
+                size = lib.size_on_disk([p for p, _ in self._drive_files(m)])
+
+                def prog(d, _t, name, base=base, n=n):
+                    progress(base + d, total, f"{n} — {name}")
+                out.append(drive_sync.export_model(m, folder, prog, cancelled,
+                                                   name=n if n != m.display_name else ""))
+                done_bytes[0] = base + size
+            return out
+
+        kind, value = run_copy(self, "구글 드라이브에 저장하는 중", work)
+        if kind == "ok":
+            QMessageBox.information(self, "저장했어요",
+                                    f"{len(value)}개 모델을 구글 드라이브 폴더에 저장했어요.\n\n{folder}\n\n"
+                                    "드라이브 앱이 올리기를 마쳐야 다른 컴퓨터에서 보여요. "
+                                    "올리는 상태는 드라이브 앱 아이콘에서 볼 수 있어요.")
+        elif kind == "error":
+            QMessageBox.warning(self, "저장하지 못했어요", str(value))
+        elif kind == "cancel":
+            QMessageBox.information(self, "취소했어요", "저장을 취소했어요. 복사하던 파일은 지웠고, 원본은 그대로예요.")
+
+    @staticmethod
+    def _drive_files(m: lib.LocalModel):
+        try:
+            return drive_sync.local_files(m)
+        except drive_sync.DriveError:
+            return []
+
     def _forget_paths(self, p: str) -> None:
         """지운 모델을 설정(직접 추가 목록, 이름, 최근 사용)에서도 뺀다."""
         if p in self.settings.added_models:
@@ -625,7 +694,8 @@ class ModelsTab(QWidget):
         if not self.selected_models():
             return
         menu = QMenu(self)
-        for btn in (self.run_btn, self.reveal_btn, self.rename_btn, self.forget_btn, self.delete_btn):
+        for btn in (self.run_btn, self.reveal_btn, self.rename_btn, self.save_drive_btn, self.forget_btn,
+                    self.delete_btn):
             if not btn.isHidden():
                 a = menu.addAction(btn.text())
                 a.setEnabled(btn.isEnabled())

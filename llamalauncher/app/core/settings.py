@@ -49,6 +49,7 @@ class Settings:
     model_names: dict[str, str] = field(default_factory=dict)  # 경로 → 사용자가 바꾼 표시 이름
     launch_dirs: dict[str, str] = field(default_factory=dict)  # 연동 탭 바로 실행: 도구 id → 마지막 작업 폴더
     show_external_models: bool = True                          # LM Studio·Ollama 모델도 보기
+    drive_folder: str = ""   # 구글 드라이브 저장 폴더 (비우면 드라이브 앱 폴더 안 'LlamaLauncher 모델')
     # 채팅 테스트
     chat_system_prompt: str = "당신은 친절한 도우미입니다. 한국어로 간결하게 답하세요."
     chat_show_reasoning: bool = True
