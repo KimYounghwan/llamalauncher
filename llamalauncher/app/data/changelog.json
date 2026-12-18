@@ -19,7 +19,7 @@
     ],
     [
       "▶️ 서버",
-      "llama.cpp·Ollama·KoboldCpp·MLX-LM·uzu·Strata·vLLM으로 실행, 🪄 이 컴퓨터에 맞게 자동 설정, 프리셋"
+      "llama.cpp·Ollama·KoboldCpp·MLX-LM·oMLX·uzu·Strata·vLLM으로 실행, 🪄 이 컴퓨터에 맞게 자동 설정, 프리셋"
     ],
     [
       "💬 채팅 테스트",
@@ -35,6 +35,16 @@
     ]
   ],
   "versions": [
+    {
+      "version": "1.0.19",
+      "date": "2026-12-18",
+      "changes": [
+        "새 엔진: oMLX — Apple Silicon용 MLX 서버. 여러 요청을 한꺼번에 처리하고 대화 기록(KV 캐시)을 SSD에 저장해 코딩 도구처럼 긴 대화를 반복할 때 빨라요",
+        "런처 탭에서 Homebrew로 설치해요. Xcode가 있으면 Metal 도구를 받아 전용 커널(Qwen3.5·Qwen4·GLM 가속)까지 빌드하고, 없으면 oMLX 앱(.dmg) 페이지를 안내해요",
+        "서버 탭에서 엔진을 oMLX로 고르면 MLX 모델을 oMLX로 실행해요. [🌐 브라우저에서 웹 UI 열기]는 oMLX 채팅 화면(/admin/chat)을 열어요",
+        "oMLX 설정·캐시는 ~/LlamaLauncher/omlx에 따로 둬서, 따로 쓰는 oMLX 앱 설정(~/.omlx)은 건드리지 않아요"
+      ]
+    },
     {
       "version": "1.0.18",
       "date": "2026-12-13",

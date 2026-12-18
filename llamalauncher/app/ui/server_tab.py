@@ -1009,7 +1009,12 @@ class ServerTab(QWidget):
 
     def _open_web_ui(self) -> None:
         if self._running_web_ui():
-            QDesktopServices.openUrl(QUrl(self.controller.base_url))
+            eng = self.running.get("engine") if self.controller.is_active else None
+            try:
+                path = by_id(eng).web_ui_path if eng else self.launcher.web_ui_path
+            except KeyError:
+                path = "/"
+            QDesktopServices.openUrl(QUrl(self.controller.base_url.rstrip("/") + (path if path != "/" else "")))
         else:
             self.open_chat.emit()
 

@@ -270,7 +270,7 @@ class MainWindow(QMainWindow):
         opts = [("gguf", "GGUF — llama.cpp·Ollama·LM Studio 등")]
         apple = _sys.platform == "darwin" and (self.dashboard.system is None or self.dashboard.system.arch == "arm64")
         if apple:
-            opts.append(("mlx", "MLX — MLX-LM·LM Studio (Apple Silicon)"))
+            opts.append(("mlx", "MLX — MLX-LM·oMLX·LM Studio (Apple Silicon)"))
             if by_id("uzu").availability(self.dashboard.system)[0]:
                 opts.append(("uzu", "uzu (Mirai) — Apple Silicon 고속 엔진"))
         if by_id("vllm").availability(self.dashboard.system)[0] or getattr(statuses.get("vllm"), "installed", False):
@@ -545,7 +545,10 @@ class MainWindow(QMainWindow):
             if self.server.launcher.id != "strata":
                 self.server.set_engine("strata")
         elif Path(path).is_dir():
-            want = {"mlx": "mlx", "uzu": "uzu"}.get(dir_format(Path(path)), "vllm")
+            fmt = dir_format(Path(path))
+            want = {"mlx": "mlx", "uzu": "uzu"}.get(fmt, "vllm")
+            if fmt in self.server.launcher.formats:   # 지금 엔진이 이 형식을 받으면 그대로 (예: MLX를 oMLX로)
+                want = self.server.launcher.id
             ok, why = by_id(want).availability(self.dashboard.system)
             if not ok:
                 QMessageBox.information(self, "이 컴퓨터에서 실행할 수 없는 형식이에요", f"{by_id(want).name}: {why}")

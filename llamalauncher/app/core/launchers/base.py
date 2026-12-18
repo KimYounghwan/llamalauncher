@@ -118,6 +118,7 @@ class Launcher(ABC):
     model_is_dir: bool = False           # 모델이 파일이 아니라 폴더(MLX, safetensors)
     model_is_config: bool = False        # 모델 대신 엔진의 실행 설정 파일을 고른다 (Strata: strata-*.json)
     web_ui: bool = False                 # 서버 주소(/)에 브라우저용 채팅 화면이 있는지 (llama.cpp·KoboldCpp·Strata)
+    web_ui_path: str = "/"               # 브라우저 화면 주소 (oMLX는 /admin/chat)
 
     # 하위 호환
     @property

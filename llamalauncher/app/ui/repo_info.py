@@ -141,8 +141,7 @@ class RepoInfoPanel(QWidget):
                           lambda e: seq == self._seq and self._show_summary(""))
 
     def clear(self) -> None:
-        self.repo = ""
-        self._seq += 1
+        """숨기기만 한다. 불러온 내용은 남겨 둬서, 같은 저장소를 다시 고르면 다시 받지 않는다."""
         self.setVisible(False)
 
     # ---- 설명 (한국어 번역)

@@ -63,7 +63,7 @@ def test_downloads_tab_click_shows_summary(qapp, tmp_path, monkeypatch):
     n = len(client.calls)
     tab.table.clearSelection()
     tab.table.selectRow(0)
-    assert len(client.calls) == n
+    assert len(client.calls) == n, client.calls
 
 
 def test_downloads_tab_double_click_opens_page(qapp, tmp_path, monkeypatch):
