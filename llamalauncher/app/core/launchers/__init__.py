@@ -9,7 +9,7 @@ from .uzu import UzuLauncher
 from .omlx import OmlxLauncher
 from .strata import StrataLauncher
 from .others import (
-    JanLauncher, KoboldCppLauncher, LMStudioLauncher, MlxLauncher, TextGenWebUILauncher, VllmLauncher,
+    JanLauncher, KoboldCppLauncher, LMStudioLauncher, MlxLauncher, TextGenWebUILauncher, UnslothLauncher, VllmLauncher,
 )
 
 FORMAT_LABELS = {
@@ -24,7 +24,8 @@ FORMAT_LABELS = {
 
 def all_launchers() -> list[Launcher]:
     return [LlamaCppLauncher(), OllamaLauncher(), LMStudioLauncher(), KoboldCppLauncher(), MlxLauncher(),
-            OmlxLauncher(), UzuLauncher(), StrataLauncher(), VllmLauncher(), JanLauncher(), TextGenWebUILauncher()]
+            OmlxLauncher(), UzuLauncher(), StrataLauncher(), VllmLauncher(), JanLauncher(), UnslothLauncher(),
+            TextGenWebUILauncher()]
 
 
 def by_id(launcher_id: str) -> Launcher:

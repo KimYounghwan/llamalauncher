@@ -96,8 +96,22 @@ class LlamaCppLauncher(Launcher):
     def __init__(self, runner: Callable[[list[str]], Optional[str]] = run_capture):
         self.runner = runner
 
+    def _newest(self, path: Path) -> Path:
+        """PATH의 llama-server와 라마런처가 GitHub에서 받은 것이 둘 다 있으면 빌드 번호가 큰 쪽을 쓴다."""
+        own = [p for p in candidate_paths() if is_under(p, bin_dir(self.id)) and p.is_file()]
+        best, best_build = path, parse_version(self.runner([str(path), "--version"]) or "")[1] or 0
+        for p in own:
+            if p == path:
+                continue
+            b = parse_version(self.runner([str(p), "--version"]) or "")[1] or 0
+            if b > best_build:
+                best, best_build = p, b
+        return best
+
     def detect(self, custom_path: Optional[str] = None) -> LauncherStatus:
         path = find_server(custom_path)
+        if path is not None and not custom_path:
+            path = self._newest(path)
         if path is None:
             msg = ("지정한 경로에서 llama-server를 찾지 못했어요." if custom_path
                    else "llama.cpp가 설치되어 있지 않아요. 런처 탭에서 설치하거나 경로를 직접 지정해 주세요.")
@@ -132,7 +146,13 @@ class LlamaCppLauncher(Launcher):
 
     def update_plans(self, system, status: LauncherStatus) -> list[InstallPlan]:
         if is_brew_path(status.path) and (brew := has_brew()):
-            return [InstallPlan("Homebrew로 업데이트", [CommandStep([str(brew), "upgrade", "llama.cpp"], "brew upgrade llama.cpp")])]
+            # Homebrew판은 며칠 늦게 올라온다: 막 나온 모델은 GitHub 최신 빌드가 필요할 수 있다
+            gh = self._github_plan(system)
+            gh.label = "GitHub 최신 빌드 받기 (Homebrew판보다 새 버전)"
+            gh.note = (f"Homebrew판이 아직 새 모델을 모를 때 쓰세요. 설치 위치: {bin_dir(self.id)}. "
+                       "두 버전이 있으면 라마런처가 더 새 버전을 골라 써요.")
+            return [InstallPlan("Homebrew로 업데이트", [CommandStep([str(brew), "upgrade", "llama.cpp"], "brew upgrade llama.cpp")]),
+                    gh]
         if is_under(status.path, bin_dir(self.id)):
             return [self._github_plan(system)]
         if "WinGet" in str(status.path) and (winget := has_winget()):

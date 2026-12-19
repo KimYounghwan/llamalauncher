@@ -81,3 +81,20 @@ def test_uses_own_base_path(tmp_path, monkeypatch):
     spec = by_id("omlx").serve_spec(LauncherStatus(installed=True, path=Path("/x/omlx")), str(m),
                                     ServerOptions(host="127.0.0.1", port=8000))
     assert spec.args[spec.args.index("--base-path") + 1] == str(tmp_path / "app" / "omlx")
+
+
+def test_unsloth_launcher(tmp_path, monkeypatch):
+    import sys as _sys
+    l = by_id("unsloth")
+    assert l.kind == "app" and l.default_port == 8888 and l.brew_cask == "unsloth"
+    assert "gguf" in l.formats
+    app = tmp_path / "Unsloth.app"
+    app.mkdir()
+    st = l.detect(str(app))
+    assert st.installed and st.path == app
+    assert not l.detect(str(tmp_path / "none")).installed
+    if _sys.platform == "darwin":
+        assert Path("/Applications/Unsloth.app") in l.app_paths()
+    monkeypatch.setattr("platform.machine", lambda: "x86_64")
+    ok, why = l.availability(None)
+    assert (not ok and "Apple Silicon" in why) if _sys.platform == "darwin" else ok

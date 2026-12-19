@@ -54,7 +54,9 @@ _HINTS: list[tuple[tuple[str, ...], str]] = [
      "포트가 이미 사용 중이에요. 다른 프로그램(또는 이미 실행 중인 서버)이 같은 포트를 쓰고 있어요. 포트 번호를 바꿔 보세요."),
     (_ENGINE_TOO_OLD,
      "모델 파일은 멀쩡해요. 설치된 llama.cpp가 이 모델 종류를 아직 몰라요 (새로 나온 모델이에요). "
-     "[🔄 llama.cpp 업데이트]를 눌러 최신 버전으로 올린 뒤 다시 시작해 보세요. 다시 받을 필요는 없어요."),
+     "[🔄 llama.cpp 업데이트]를 눌러 최신 버전으로 올린 뒤 다시 시작해 보세요. 다시 받을 필요는 없어요. "
+     "Homebrew판이 아직 최신이 아니면 'GitHub 최신 빌드'를 고르세요. 이미지 이해 파일(mmproj)만 모르는 경우에는 "
+     "[🖼️ 이미지 기능 없이 시작]으로 글자 대화는 바로 쓸 수 있어요."),
     (("failed to load model", "error loading model", "invalid magic", "gguf_init_from_file", "tensor data is not within"),
      "모델 파일을 열 수 없어요. 다운로드가 덜 됐거나 손상된 파일일 수 있어요. 다시 받아 보세요."),
     (("invalid argument", "unknown argument", "error: invalid", "unrecognized option"),
@@ -84,6 +86,13 @@ def is_engine_too_old(lines: list[str]) -> bool:
     """모델이 설치된 엔진보다 새로워서 못 여는 경우인지 (엔진 업데이트가 답)."""
     text = "\n".join(lines).lower()
     return any(k in text for k in _ENGINE_TOO_OLD)
+
+
+def is_projector_unknown(lines: list[str]) -> bool:
+    """본 모델은 읽혔고 이미지 이해 파일(mmproj)의 형식만 엔진이 모르는 경우인지."""
+    text = "\n".join(lines).lower()
+    return ("unknown projector type" in text or "unsupported projector" in text) and not any(
+        k in text for k in ("unknown model architecture", "unknown pre-tokenizer", "unknown architecture"))
 
 
 def unknown_model_kind(lines: list[str]) -> str:

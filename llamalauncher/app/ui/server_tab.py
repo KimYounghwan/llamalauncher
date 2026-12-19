@@ -412,6 +412,12 @@ class ServerTab(QWidget):
         self.upd_btn.clicked.connect(lambda: self.update_engine_requested.emit(self.running.get("engine") or self.launcher.id))
         self.upd_btn.hide()
         lay.addWidget(self.upd_btn)
+        self.nomm_btn = QPushButton("🖼️ 이미지 기능 없이 시작")
+        self.nomm_btn.setToolTip("엔진이 이 모델의 이미지 이해 파일(mmproj)만 몰라서 실패했어요. "
+                                 "비전 파일을 빼고 글자 대화만 되게 바로 시작해요.")
+        self.nomm_btn.clicked.connect(self.start_without_mmproj)
+        self.nomm_btn.hide()
+        lay.addWidget(self.nomm_btn)
 
         btns = QHBoxLayout()
         self.start_btn = QPushButton("▶  서버 시작")
@@ -976,6 +982,7 @@ class ServerTab(QWidget):
         self.hint_lbl.hide()
         self.redl_btn.hide()
         self.upd_btn.hide()
+        self.nomm_btn.hide()
         self._failed_model = None
         self.gen_lbl.setText("답변 생성 속도: —")
         self.prompt_lbl.setText("입력 처리 속도: —")
@@ -1018,6 +1025,13 @@ class ServerTab(QWidget):
         else:
             self.open_chat.emit()
 
+    def start_without_mmproj(self) -> None:
+        """엔진이 비전 파일 형식만 모를 때: mmproj를 빼고 글자 대화로 시작한다."""
+        self.mmproj.setText("")
+        self.nomm_btn.hide()
+        if not self.controller.is_active:
+            self.start_server()
+
     def restart_server(self) -> None:
         if not self.controller.is_active:
             self.start_server()
@@ -1044,6 +1058,8 @@ class ServerTab(QWidget):
             self.upd_btn.setToolTip(f"설치된 {name}이(가) 이 모델" + (f"({kind})" if kind else "") +
                                     "을(를) 아직 몰라요. 최신 버전으로 올린 뒤 다시 시작하세요.")
             self.upd_btn.show()
+            if server_log.is_projector_unknown(self.controller.recent_lines()) and self.mmproj.text().strip():
+                self.nomm_btn.show()
         if state == ServerState.ERROR and self.running.get("model_path") and \
                 server_log.is_model_file_error(self.controller.recent_lines()) and \
                 self._failed_model != self.running["model_path"]:

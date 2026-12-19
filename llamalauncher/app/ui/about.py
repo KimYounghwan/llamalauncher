@@ -58,7 +58,7 @@ class AboutDialog(QDialog):
             f"<h2>🦙 라마런처 (LlamaLauncher) <span style='font-weight:normal'>v{__version__}</span></h2>"
             f"<p>{html.escape(data.get('intro', ''))}</p><h3>할 수 있는 일</h3><table>{rows}</table>"
             "<p style='color:gray'>모델: Hugging Face · 실행 엔진: llama.cpp · Ollama · LM Studio · KoboldCpp · "
-            "MLX-LM · oMLX · vLLM 등<br>"
+            "MLX-LM · oMLX · Unsloth · vLLM 등<br>"
             "<a href='https://github.com/KimYounghwan/llamalauncher'>github.com/KimYounghwan/llamalauncher</a></p>")
         self.tabs.addTab(intro, "앱 소개")
 

@@ -229,5 +229,54 @@ def test_update_engine_runs_update_plan(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(w.launchers, "run_plan", lambda l, plan, verb: ran.append((l.id, plan.label, verb)))
     monkeypatch.setattr("llamalauncher.app.core.launchers.llamacpp.has_brew", lambda: Path("/opt/homebrew/bin/brew"))
     w._update_engine("llamacpp")
-    assert ran == [("llamacpp", "Homebrew로 업데이트", "업데이트")] and w.tabs.currentIndex() == w.launchers_index
+    # Homebrew판은 늦게 나오므로 새 모델 때문이면 GitHub 최신 빌드를 받는다
+    assert ran == [("llamacpp", "GitHub 최신 빌드 받기 (Homebrew판보다 새 버전)", "업데이트")]
+    assert w.tabs.currentIndex() == w.launchers_index
     w.close()
+
+
+MUSE_LOG = [
+    "I srv    load_model: loading model '/m/Muse-Glimmer-1.5-30B-UD-Q5_K_XL.gguf'",
+    "E mtmd_get_memory_usage: error: load_hparams: unknown projector type: muse-glimmer-1.5",
+    "E mtmd_init_from_file: error: load_hparams: unknown projector type: muse-glimmer-1.5",
+    "E srv    load_model: failed to load multimodal model, '/m/mmproj-Muse-Glimmer-1.5-30B-BF16.gguf'",
+    "E srv  server_run_i: exiting due to model loading error",
+]
+
+
+def test_unknown_projector_offers_start_without_mmproj(qapp, tmp_path, monkeypatch):
+    from llamalauncher.app.core.server import ServerState
+    from tests.test_manage import _window
+    assert server_log.is_projector_unknown(MUSE_LOG) and not server_log.is_model_file_error(MUSE_LOG)
+    assert not server_log.is_projector_unknown(QWEN4_LOG)
+    assert "이미지 기능 없이" in server_log.explain_error(MUSE_LOG)
+    w = _window(qapp, tmp_path, monkeypatch)
+    srv = w.server
+    started = []
+    monkeypatch.setattr(srv, "start_server", lambda: started.append(srv.mmproj.text()))
+    srv.running = {"model_path": "/m/q5.gguf", "engine": "llamacpp", "engine_name": "llama.cpp"}
+    srv.mmproj.setText("/m/mmproj-Muse-Glimmer-1.5-30B-BF16.gguf")
+    monkeypatch.setattr(srv.controller, "recent_lines", lambda: MUSE_LOG)
+    srv._on_state(ServerState.ERROR)
+    assert not srv.upd_btn.isHidden() and not srv.nomm_btn.isHidden() and srv.redl_btn.isHidden()
+    srv.nomm_btn.click()
+    assert started == [""] and srv.nomm_btn.isHidden()
+    w.close()
+
+
+def test_llamacpp_prefers_newer_own_build(tmp_path, monkeypatch):
+    from llamalauncher.app.core.launchers import llamacpp
+    own_dir = tmp_path / "bin" / "llamacpp"
+    own_dir.mkdir(parents=True)
+    own = own_dir / "llama-server"
+    own.write_text("x")
+    brew = tmp_path / "brew" / "llama-server"
+    brew.parent.mkdir()
+    brew.write_text("x")
+    monkeypatch.setattr(llamacpp, "bin_dir", lambda _id: own_dir)
+    monkeypatch.setattr(llamacpp.shutil, "which", lambda name: str(brew))
+    builds = {str(brew): "version: 1.2.0 (build 13368, commit 7b923e60a)", str(own): "version: 1.2.0-dev (build 13526, commit x)"}
+    l = llamacpp.LlamaCppLauncher(runner=lambda cmd: builds.get(cmd[0], "") if cmd[-1] == "--version" else "")
+    assert l.detect().path == own
+    builds[str(own)] = "version: 1.1.0 (build 13000, commit y)"
+    assert l.detect().path == brew      # 오래된 직접 받은 빌드가 더 새 Homebrew판을 가리지 않는다

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import plistlib
+import platform
 import sys
 from pathlib import Path
 from typing import Callable, Optional
@@ -291,6 +292,40 @@ class JanLauncher(_AppLauncher):
         if sys.platform == "win32":
             return _win_programs("Jan", "Jan.exe") + _win_programs("jan", "Jan.exe")
         return [Path.home() / "Applications" / "Jan.AppImage"]
+
+
+class UnslothLauncher(_AppLauncher):
+    """Unsloth Desktop(앱) 또는 Unsloth Studio(웹 화면, `unsloth studio` 명령). https://unsloth.ai
+
+    모델 검색·다운로드·채팅·미세조정(학습)까지 한 화면에서 한다. 서버 주소는 기본 8888,
+    OpenAI·Anthropic 호환 API는 앱 설정 > API에서 만든 sk-unsloth-… 키가 있어야 쓸 수 있다.
+    """
+    id = "unsloth"
+    name = "Unsloth"
+    description = ("모델 검색·다운로드·채팅에 미세조정(학습)까지 되는 앱 (Unsloth Desktop / Studio). "
+                   "맥에서는 MLX 모델도 실행해요. API를 쓰려면 앱 설정 > API에서 키를 만들어야 해요.")
+    homepage = "https://unsloth.ai/download"
+    formats = ("gguf", "mlx", "safetensors") if sys.platform == "darwin" else ("gguf", "safetensors")
+    default_port = 8888
+    brew_cask = "unsloth"
+
+    def availability(self, system):
+        ok, why = super().availability(system)
+        if ok and sys.platform == "darwin" and platform.machine() != "arm64":
+            return False, "맥에서는 Apple Silicon(M 칩)에서만 쓸 수 있어요."
+        return ok, why
+
+    def app_paths(self):
+        home = Path.home()
+        cli = [home / ".local" / "bin" / ("unsloth.exe" if sys.platform == "win32" else "unsloth"),
+               home / ".unsloth" / "studio" / "bin" / ("unsloth.exe" if sys.platform == "win32" else "unsloth")]
+        if sys.platform == "darwin":
+            return _mac_apps("Unsloth") + cli
+        if sys.platform == "win32":
+            local = env_path("LOCALAPPDATA")
+            apps = [local / "Unsloth" / "Unsloth.exe"] if local else []
+            return apps + _win_programs("Unsloth", "Unsloth.exe") + cli
+        return [home / "Applications" / "Unsloth.AppImage"] + cli
 
 
 class TextGenWebUILauncher(_AppLauncher):

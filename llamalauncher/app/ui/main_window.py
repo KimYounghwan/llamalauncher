@@ -371,7 +371,9 @@ class MainWindow(QMainWindow):
                                     f"{launcher.name}을(를) 자동으로 업데이트할 수 없는 설치예요. "
                                     "[런처] 탭에서 다시 설치하거나 직접 최신 버전으로 올려 주세요.")
             return
-        self.launchers.run_plan(launcher, plans[0], "업데이트")
+        # 막 나온 모델은 Homebrew판보다 GitHub 최신 빌드가 먼저 지원한다 (Muse-Glimmer 1.5 비전 등)
+        plan = next((p for p in plans if "GitHub 최신" in p.label), plans[0])
+        self.launchers.run_plan(launcher, plan, "업데이트")
 
     def _find_models_for(self, fmt: str) -> None:
         self.browse.set_format("gguf" if fmt == "ollama" else fmt)

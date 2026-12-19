@@ -36,6 +36,16 @@
   ],
   "versions": [
     {
+      "version": "1.0.20",
+      "date": "2026-12-20",
+      "changes": [
+        "새 런처: Unsloth (Unsloth Desktop / Studio) — 모델 검색·채팅에 미세조정(학습)까지 되는 앱. 런처 탭에서 Homebrew로 설치하거나 다운로드 페이지를 열어요",
+        "Muse-Glimmer 1.5처럼 막 나온 모델이 \"unknown projector type\"으로 시작에 실패하던 문제: [🔄 llama.cpp 업데이트]가 Homebrew판보다 새로운 GitHub 최신 빌드를 받아요",
+        "llama.cpp가 Homebrew판과 GitHub 빌드 둘 다 있으면 더 새 버전을 골라 써요",
+        "엔진이 이미지 이해 파일(mmproj)만 모를 때 [🖼️ 이미지 기능 없이 시작]으로 글자 대화는 바로 쓸 수 있어요"
+      ]
+    },
+    {
       "version": "1.0.19",
       "date": "2026-12-18",
       "changes": [
