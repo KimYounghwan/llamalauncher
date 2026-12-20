@@ -93,14 +93,19 @@ class BrowseTab(QWidget):
         split.addWidget(self._build_sidebar())
         split.addWidget(self._build_results())
         split.addWidget(self._build_detail())
-        split.setSizes([210, 560, 460])
-        split.setStretchFactor(1, 1)
+        split.setChildrenCollapsible(False)
+        # 가운데(검색·모델 목록)를 가장 넓게: 왼쪽 카테고리는 좁게, 오른쪽 상세는 그다음
+        split.setSizes([190, 640, 450])
+        split.setStretchFactor(0, 0)
+        split.setStretchFactor(1, 3)
+        split.setStretchFactor(2, 2)
 
         self.cat_list.setCurrentRow(0)
 
     # ------------------------------------------------------------------ UI
     def _build_sidebar(self) -> QWidget:
         w = QWidget()
+        w.setMaximumWidth(240)     # 긴 형식 이름이 카테고리 칸을 넓혀 모델 목록을 좁히지 않게
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
         title = QLabel("카테고리")
@@ -127,6 +132,8 @@ class BrowseTab(QWidget):
         lay.addWidget(QLabel("<b>모델 형식</b>"))
         self.fmt_combo = QComboBox()
         self.fmt_combo.setToolTip("쓰려는 실행 엔진에 맞는 형식을 고르세요. 잘 모르면 GGUF예요.")
+        self.fmt_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.fmt_combo.setMinimumContentsLength(10)
         self.fmt_combo.activated.connect(lambda i: self.set_format(self.fmt_combo.itemData(i)))
         lay.addWidget(self.fmt_combo)
         self.set_format_options([("gguf", "GGUF — llama.cpp·Ollama·LM Studio 등")])
@@ -165,6 +172,7 @@ class BrowseTab(QWidget):
 
     def _build_results(self) -> QWidget:
         w = QWidget()
+        w.setMinimumWidth(520)
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
         direct = QFrame()
@@ -194,7 +202,10 @@ class BrowseTab(QWidget):
         self.search_edit.setPlaceholderText("모델 이름으로 검색 (예: qwen, gemma, exaone)")
         self.search_edit.returnPressed.connect(self.search)
         self.search_edit.setClearButtonEnabled(True)
+        self.search_edit.setMinimumWidth(240)
+        self.search_edit.setMinimumHeight(34)
         go = QPushButton("검색")
+        go.setObjectName("primary")
         go.clicked.connect(self.search)
         self.sort_combo = QComboBox()
         for label, v in SORTS:
@@ -205,14 +216,17 @@ class BrowseTab(QWidget):
         refresh.clicked.connect(lambda: self.search(use_cache=False))
         bar.addWidget(self.search_edit, 1)
         bar.addWidget(go)
-        bar.addWidget(self.sort_combo)
-        bar.addWidget(refresh)
         lay.addLayout(bar)
 
+        # 정렬·새로고침은 설명 줄 옆으로 (검색창을 넓게 쓰도록)
         self.cat_desc = QLabel("")
         self.cat_desc.setObjectName("hint")
         self.cat_desc.setWordWrap(True)
-        lay.addWidget(self.cat_desc)
+        bar2 = QHBoxLayout()
+        bar2.addWidget(self.cat_desc, 1)
+        bar2.addWidget(self.sort_combo)
+        bar2.addWidget(refresh)
+        lay.addLayout(bar2)
 
         self.table = QTableWidget(0, 6)
         self.table.setHorizontalHeaderLabels(["모델", "크기", "이 컴퓨터", "다운로드", "좋아요", "업데이트"])
@@ -307,13 +321,19 @@ class BrowseTab(QWidget):
         self.ollama_btn.setToolTip("선택한 파일을 Ollama에 바로 받아요 (ollama pull hf.co/…). Ollama 앱·연동 도구에서 바로 쓸 수 있어요.")
         self.ollama_btn.clicked.connect(self._ollama_pull)
         self.ollama_btn.hide()
-        btns.addWidget(self.ollama_btn)
         self.page_btn = QPushButton("허깅페이스에서 보기")
         self.page_btn.clicked.connect(lambda: self.current and QDesktopServices.openUrl(QUrl(self.current.url)))
         for b in (self.rec_btn, self.dl_btn, self.page_btn):
             b.setEnabled(False)
-            btns.addWidget(b)
+        # 버튼을 두 줄로: 한 줄이면 상세 칸의 최소 폭이 커져 가운데 모델 목록이 좁아진다
+        btns.addWidget(self.rec_btn)
+        btns.addWidget(self.dl_btn)
+        btns2 = QHBoxLayout()
+        btns2.addWidget(self.ollama_btn)
+        btns2.addStretch(1)
+        btns2.addWidget(self.page_btn)
         lay.addLayout(btns)
+        lay.addLayout(btns2)
         return w
 
     # ------------------------------------------------------------------ 검색
